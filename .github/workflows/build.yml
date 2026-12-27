@@ -44,6 +44,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/dist/* \
-            --title "rapidSTORM for macOS $GITHUB_REF_NAME" \
-            --notes-file macos/docs/TESTING.md --generate-notes
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # A release made by hand for this tag: replace its files with the CI build.
+            gh release upload "$GITHUB_REF_NAME" build/dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" build/dist/* \
+              --title "rapidSTORM for macOS $GITHUB_REF_NAME" \
+              --notes-file macos/docs/TESTING.md --generate-notes
+          fi
