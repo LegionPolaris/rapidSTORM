@@ -38,6 +38,7 @@ export LDFLAGS="-L$BREW/lib -L$P/lib"
 export CXXFLAGS="${CXXFLAGS:--O2 -g0}" CFLAGS="${CFLAGS:--O2 -g0}"
 export ACLOCAL_PATH="$BREW/share/aclocal" LIBTOOLIZE=glibtoolize
 export PATH="$BREW/bin:$PATH"
+export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-15.0}   # the bundled Homebrew libraries set the real floor
 
 log() { printf '\n==> %s\n' "$*"; }
 

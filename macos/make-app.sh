@@ -103,47 +103,6 @@ EOF
     <string>rapidSTORM</string>"
 fi
 
-# --- Info.plist --------------------------------------------------------------
-MINOS=$(otool -l "$C/MacOS/rapidstorm-bin" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
-cat > "$C/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
-    <key>CFBundleDisplayName</key>
-    <string>rapidSTORM</string>
-    <key>CFBundleExecutable</key>
-    <string>rapidstorm</string>
-$ICON_KEY
-    <key>CFBundleIdentifier</key>
-    <string>org.rapidstorm.rapidSTORM</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundleName</key>
-    <string>rapidSTORM</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>$VERSION</string>
-    <key>CFBundleVersion</key>
-    <string>$BUILD_NUMBER</string>
-    <key>LSApplicationCategoryType</key>
-    <string>public.app-category.education</string>
-    <key>LSArchitecturePriority</key>
-    <array><string>arm64</string></array>
-    <key>LSMinimumSystemVersion</key>
-    <string>${MINOS:-15.0}</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSPrincipalClass</key>
-    <string>NSApplication</string>
-</dict>
-</plist>
-EOF
-echo -n 'APPL????' > "$C/PkgInfo"
-
 # --- dylibs: copy the closure into Frameworks and rewrite install names ------
 python3 -I - "$APP" "$C/MacOS/rapidstorm-bin" "$C"/Resources/gm/coders/*.so <<'EOF'
 import os, shutil, subprocess, sys
@@ -221,6 +180,51 @@ for base in name_of.values():
     rewrite(os.path.join(fw, base), True, "@loader_path")
 print(f"bundled {len(name_of)} libraries into Contents/Frameworks")
 EOF
+
+# --- Info.plist --------------------------------------------------------------
+# The floor is the highest minimum of the binary and the bundled libraries
+# (Homebrew bottles are built for the OS they were installed on).
+MINOS=$(for f in "$C/MacOS/rapidstorm-bin" "$C"/Frameworks/*.dylib; do
+            otool -l "$f" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}'
+        done | sort -t. -k1,1n -k2,2n | tail -1)
+cat > "$C/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>rapidSTORM</string>
+    <key>CFBundleExecutable</key>
+    <string>rapidstorm</string>
+$ICON_KEY
+    <key>CFBundleIdentifier</key>
+    <string>org.rapidstorm.rapidSTORM</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>rapidSTORM</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>$BUILD_NUMBER</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.education</string>
+    <key>LSArchitecturePriority</key>
+    <array><string>arm64</string></array>
+    <key>LSMinimumSystemVersion</key>
+    <string>${MINOS:-15.0}</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+</dict>
+</plist>
+EOF
+echo -n 'APPL????' > "$C/PkgInfo"
 
 # --- sign --------------------------------------------------------------------
 find "$C/Frameworks" "$C/Resources/gm/coders" \( -name '*.dylib' -o -name '*.so' \) -print0 \

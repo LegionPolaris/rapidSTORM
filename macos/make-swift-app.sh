@@ -11,10 +11,10 @@ set -euo pipefail
 ENGINE=${1:?usage: $0 <engine rapidSTORM.app> <output-dir>}
 OUT=${2:?usage: $0 <engine rapidSTORM.app> <output-dir>}
 HERE=$(cd "$(dirname "$0")" && pwd)
-PKG=$HERE/RapidSTORM
+PKG=$HERE/tier3/RapidSTORM
 
 ( cd "$PKG" && swift build -c release --arch arm64 2>&1 | tail -3 )
-BIN=$PKG/.build/arm64-apple-macosx/release/RapidSTORM
+BIN=$(cd "$PKG" && swift build -c release --arch arm64 --show-bin-path)/RapidSTORM
 
 APP=$OUT/rapidSTORM.app
 C=$APP/Contents
