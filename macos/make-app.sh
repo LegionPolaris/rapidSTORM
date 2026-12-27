@@ -1,7 +1,7 @@
 #!/bin/bash
 # make-app.sh: wrap an installed arm64 rapidSTORM build into a self-contained rapidSTORM.app.
 #
-#   make-app.sh <install-prefix> <output-dir> [path/to/Microscope.ico]
+#   make-app.sh <install-prefix> <output-dir> [icon: .icns, .png or .ico]
 #
 # The bundle carries every non-system dylib the binary and the GraphicsMagick
 # coder modules link against, GraphicsMagick's config files, the Ghostscript
@@ -10,8 +10,8 @@
 # Homebrew. Everything is ad-hoc signed; see BUILD-NOTES.md for Gatekeeper.
 set -euo pipefail
 
-PREFIX=${1:?usage: $0 <install-prefix> <output-dir> [Microscope.ico]}
-OUT=${2:?usage: $0 <install-prefix> <output-dir> [Microscope.ico]}
+PREFIX=${1:?usage: $0 <install-prefix> <output-dir> [icon]}
+OUT=${2:?usage: $0 <install-prefix> <output-dir> [icon]}
 SRC_ICON=${3:-}
 VERSION=${VERSION:-3.3.2}
 BUILD_NUMBER=${BUILD_NUMBER:-$VERSION}
@@ -78,11 +78,16 @@ EOF
 chmod 755 "$C/MacOS/rapidstorm"
 
 # --- icon --------------------------------------------------------------------
+# A ready-made .icns is used as it is; a .png or .ico is scaled into one.
 ICON_KEY=
 if [ -n "$SRC_ICON" ] && [ -f "$SRC_ICON" ]; then
-    mkdir -p "$WORK/rapidSTORM.iconset"
-    if python3 -I -c 'import PIL' 2>/dev/null; then
-        python3 -I - "$SRC_ICON" "$WORK/icon.png" <<'EOF'
+    case "$SRC_ICON" in
+    *.icns)
+        cp "$SRC_ICON" "$C/Resources/rapidSTORM.icns" ;;
+    *)
+        mkdir -p "$WORK/rapidSTORM.iconset"
+        if python3 -I -c 'import PIL' 2>/dev/null; then
+            python3 -I - "$SRC_ICON" "$WORK/icon.png" <<'EOF'
 import sys
 from PIL import Image
 im = Image.open(sys.argv[1])
@@ -90,15 +95,16 @@ best = max(im.ico.sizes(), key=lambda s: s[0]) if hasattr(im, "ico") else im.siz
 im = im.ico.getimage(best) if hasattr(im, "ico") else im
 im.convert("RGBA").save(sys.argv[2])
 EOF
-    else
-        sips -s format png "$SRC_ICON" --out "$WORK/icon.png" >/dev/null
-    fi
-    for s in 16 32 128 256 512; do
-        sips -z $s $s "$WORK/icon.png" --out "$WORK/rapidSTORM.iconset/icon_${s}x${s}.png" >/dev/null
-        d=$((s * 2))
-        sips -z $d $d "$WORK/icon.png" --out "$WORK/rapidSTORM.iconset/icon_${s}x${s}@2x.png" >/dev/null
-    done
-    iconutil -c icns "$WORK/rapidSTORM.iconset" -o "$C/Resources/rapidSTORM.icns"
+        else
+            sips -s format png "$SRC_ICON" --out "$WORK/icon.png" >/dev/null
+        fi
+        for s in 16 32 128 256 512; do
+            sips -z $s $s "$WORK/icon.png" --out "$WORK/rapidSTORM.iconset/icon_${s}x${s}.png" >/dev/null
+            d=$((s * 2))
+            sips -z $d $d "$WORK/icon.png" --out "$WORK/rapidSTORM.iconset/icon_${s}x${s}@2x.png" >/dev/null
+        done
+        iconutil -c icns "$WORK/rapidSTORM.iconset" -o "$C/Resources/rapidSTORM.icns" ;;
+    esac
     ICON_KEY="    <key>CFBundleIconFile</key>
     <string>rapidSTORM</string>"
 fi

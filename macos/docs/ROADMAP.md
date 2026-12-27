@@ -94,7 +94,7 @@ S = up to a day, M = a few days, L = a week or more.
 
 **M0, repository and reproducible build (first).** Fork and push; `build.sh` that rebuilds everything from a clean Mac with Homebrew; CI and release workflows; TESTING.md and the issue template; tag `mac-v0.1.0` from the current Tier 1 and Tier 3 bundles so the tester has a download today, then `mac-v0.1.1` once CI produces its own.
 
-**M1, quick wins.** Icon; flicker fix; engine-ready indicator; alignment pass; fixed image framing; job/window renaming and notes; Export as PNG/TIFF; default startup settings; help popovers; Tier 1 drag-and-drop; "Report a problem".
+**M1, quick wins** (done, mac-v0.2.0). Icon; flicker fix; engine-ready indicator; alignment pass; fixed image framing; job/window renaming and notes; Export as PNG/TIFF; default startup settings; help popovers; Tier 1 drag-and-drop and renaming; "Report a problem".
 
 **M2, image tools.** ROI draw and zoom; line profile; LUT picker with new engine LUTs; output metadata; job gallery.
 

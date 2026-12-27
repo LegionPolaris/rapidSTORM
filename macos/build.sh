@@ -101,7 +101,7 @@ step_engine() {
 step_tier1() {
     log "Tier 1 app (wx GUI) $VERSION ($BUILD_NUMBER)"
     mkdir -p "$OUT"
-    "$ROOT/macos/make-app.sh" "$INSTALL" "$OUT" "$ROOT/Microscope.ico"
+    "$ROOT/macos/make-app.sh" "$INSTALL" "$OUT" "$ROOT/macos/icon/rapidSTORM.icns"
 }
 
 step_tier3() {
