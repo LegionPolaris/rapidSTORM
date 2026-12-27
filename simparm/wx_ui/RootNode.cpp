@@ -16,6 +16,8 @@
 #include <wx/msgdlg.h>
 #include <wx/filedlg.h>
 #include <wx/icon.h>
+#include <wx/dnd.h>
+#include <boost/algorithm/string/case_conv.hpp>
 #include <fstream>
 #include "simparm/wx_ui/gui_thread.h"
 #include "config_file.h"
@@ -89,6 +91,16 @@ public:
     }
 };
 
+class RootFrame;
+
+/** Files dropped anywhere on the main window. */
+class FileDrop : public wxFileDropTarget {
+    RootFrame& frame;
+public:
+    FileDrop( RootFrame& f ) : frame(f) {}
+    bool OnDropFiles( wxCoord, wxCoord, const wxArrayString& files );
+};
+
 class RootFrame
 : public wxFrame {
     boost::shared_ptr< Node > root_node;
@@ -104,7 +116,7 @@ class RootFrame
     enum EventID {
         UL_BEGINNER, UL_INTERMEDIATE, UL_EXPERT,
         CONTEXT_HELP, MANUAL,
-        SAVE_CONFIG, 
+        SAVE_CONFIG, RENAME_TAB, SAVE_DEFAULT, RESET_DEFAULT,
         RAPIDSTORM_LOAD_CONFIG, RAPIDSTORM_MINIMAL, RAPIDSTORM_DEFAULT,
         ALIGNMENT_MINIMAL, ALIGNMENT_LOAD_CONFIG,
         REPLAY_MINIMAL, REPLAY_LOAD_CONFIG
@@ -137,6 +149,66 @@ class RootFrame
             }
         }
     }
+
+    void rename_tab(wxCommandEvent&) {
+        try {
+            if ( main_window ) main_window->rename_current_tab();
+        } catch ( const std::exception& e ) {
+            wxMessageBox( wxString( e.what(), wxConvUTF8 ), _("Could not rename the tab"), wxOK | wxICON_ERROR, this );
+        }
+    }
+
+    /* The options of the selected tab become the starting point of every new
+     * job: the saved file is what initialization_file() returns from now on. */
+    void save_default(wxCommandEvent&) {
+        try {
+            boost::filesystem::path file = dStorm::user_default_file();
+            if ( file.empty() ) throw std::runtime_error( "No home directory to keep the defaults in." );
+            boost::filesystem::create_directories( file.parent_path() );
+            main_window->serialize_current_tab( file.string() );
+            wxMessageBox( _("New job option tabs, including the one shown at start, now begin with these options."),
+                          _("Default options saved"), wxOK | wxICON_INFORMATION, this );
+        } catch ( const std::exception& e ) {
+            wxMessageBox( wxString( e.what(), wxConvUTF8 ), _("Could not save the default options"), wxOK | wxICON_ERROR, this );
+        }
+    }
+
+    void reset_default(wxCommandEvent&) {
+        boost::filesystem::path file = dStorm::user_default_file();
+        if ( ! file.empty() && boost::filesystem::exists( file ) ) {
+            boost::filesystem::remove( file );
+            wxMessageBox( _("rapidSTORM's own default options are used again for new jobs."), _("Default options reset"), wxOK | wxICON_INFORMATION, this );
+        } else {
+            wxMessageBox( _("No saved default options."), _("Default options"), wxOK | wxICON_INFORMATION, this );
+        }
+    }
+
+public:
+    /* A file dropped on the window: a settings file opens as a new job
+     * options tab; an image stack opens a tab with the default options and
+     * that file as input. */
+    void open_dropped_file( std::string path ) {
+        if ( ! make_dstorm.get() || ! main_window ) return;
+        std::string ext = boost::filesystem::path( path ).extension().string();
+        boost::algorithm::to_lower( ext );
+        try {
+            if ( ext == ".tif" || ext == ".tiff" || ext == ".sif" || ext == ".stk" || ext == ".ome" ) {
+                boost::filesystem::path tmp = boost::filesystem::temp_directory_path() / boost::filesystem::unique_path( "rapidstorm-drop-%%%%%%%%.txt" );
+                boost::filesystem::ofstream out( tmp );
+                boost::filesystem::ifstream defaults( dStorm::initialization_file() );
+                out << defaults.rdbuf();
+                out << "\nin Input in MultiChannel in Channels in Channel1 in InputMethod in FileMethod in InputFile in value set " << path << "\n";
+                out.close();
+                manage_in_window( make_dstorm->create_config( tmp.string(), main_window ) );
+                boost::filesystem::remove( tmp );
+            } else {
+                manage_in_window( make_dstorm->create_config( path, main_window ) );
+            }
+        } catch ( const std::exception& e ) {
+            wxMessageBox( wxString( e.what(), wxConvUTF8 ), _("Could not open the dropped file"), wxOK | wxICON_ERROR, this );
+        }
+    }
+private:
 
     void load_config_rapidstorm(wxCommandEvent&) { load_config( *make_dstorm ); }
     void load_config_alignment(wxCommandEvent&) { load_config( *make_alignment_fitter ); }
@@ -215,6 +287,10 @@ public:
 
         menu_new->AppendSeparator();
         menu_new->Append( SAVE_CONFIG, _("&Save ...") );
+        menu_new->Append( RENAME_TAB, _("&Rename tab ...") );
+        menu_new->AppendSeparator();
+        menu_new->Append( SAVE_DEFAULT, _("Save as &default options") );
+        menu_new->Append( RESET_DEFAULT, _("Reset default options") );
         menu->Append( menu_new, _("&Job") );
 
         typedef std::map< UserLevel, wxMenuItem* > MenuItemMap;
@@ -248,6 +324,7 @@ public:
         SetIcons( icons );
 
         SetSizer(column);
+        SetDropTarget( new FileDrop( *this ) );
     }
 
 
@@ -292,7 +369,16 @@ public:
     DECLARE_EVENT_TABLE();
 };
 
+bool FileDrop::OnDropFiles( wxCoord, wxCoord, const wxArrayString& files ) {
+    for ( size_t i = 0; i < files.GetCount(); ++i )
+        frame.open_dropped_file( std::string( files[i].utf8_str() ) );
+    return true;
+}
+
 BEGIN_EVENT_TABLE(RootFrame, wxFrame)
+    EVT_MENU(RENAME_TAB, RootFrame::rename_tab)
+    EVT_MENU(SAVE_DEFAULT, RootFrame::save_default)
+    EVT_MENU(RESET_DEFAULT, RootFrame::reset_default)
     EVT_MENU(UL_BEGINNER, RootFrame::user_level_beginner)
     EVT_MENU(UL_INTERMEDIATE, RootFrame::user_level_intermediate)
     EVT_MENU(UL_EXPERT, RootFrame::user_level_expert)

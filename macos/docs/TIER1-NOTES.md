@@ -23,6 +23,19 @@ unchanged (the sample stack still gives 146 localisations).
   choice menus no longer force the page wider than the window, so the
   units column and the "Select" button are visible without resizing.
 
+## Added in mac-v0.2.0
+
+* **Job ▸ Rename tab …** renames the selected tab.
+* **Job ▸ Save as default options** stores the selected tab's options in
+  `~/Library/Application Support/rapidSTORM/default-settings.txt`, which
+  then replaces the shipped `dstorm-config.txt` as the starting point of
+  the first tab and of Job ▸ Localization ▸ Default; **Reset default
+  options** removes it. The SwiftUI app uses the same file.
+* **Drag and drop.** A settings file dropped on the window opens as a new
+  job options tab; an image stack (.tif/.tiff/.sif/.stk/.ome) opens a
+  default tab with that file as the input.
+* Both apps carry the new icon (`macos/icon/`).
+
 ## Bug fix included
 
 * Quitting while a finished job's image window was still open crashed

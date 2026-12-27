@@ -30,6 +30,8 @@ public:
     /** Store the current tab in a file. This method must be called by the GUI thread. */
     void serialize_current_tab( std::string filename );
     void close_all_tabs();
+    /** Ask for a new name for the selected tab. GUI thread only. */
+    void rename_current_tab();
 };
 
 

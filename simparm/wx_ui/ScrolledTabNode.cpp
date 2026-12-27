@@ -3,6 +3,7 @@
 #include <wx/aui/auibook.h>
 
 #include "simparm/wx_ui/ScrolledTabNode.h"
+#include <wx/textdlg.h>
 #include "simparm/wx_ui/WindowNode.h"
 #include <boost/lambda/construct.hpp>
 #include <boost/lambda/lambda.hpp>
@@ -122,6 +123,16 @@ static ScrolledWindow* find_config_window( wxWindow* w ) {
         if ( found ) return found;
     }
     return NULL;
+}
+
+void ScrolledTabNode::rename_current_tab() {
+    int selection = (*notebook)->GetSelection();
+    if ( selection == wxNOT_FOUND )
+        throw std::runtime_error( "No tab is selected." );
+    wxString current = (*notebook)->GetPageText( selection );
+    wxString name = wxGetTextFromUser( _("New name for this tab:"), _("Rename tab"), current );
+    if ( ! name.IsEmpty() )
+        (*notebook)->SetPageText( selection, name );
 }
 
 void ScrolledTabNode::serialize_current_tab( std::string filename ) {

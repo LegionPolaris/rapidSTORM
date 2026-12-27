@@ -41,7 +41,16 @@ boost::filesystem::path program_data_path() {
     return result;
 }
 
+boost::filesystem::path user_default_file() {
+    if ( const char* home = getenv("HOME") )
+        return boost::filesystem::path(home) / "Library" / "Application Support" / "rapidSTORM" / "default-settings.txt";
+    return boost::filesystem::path();
+}
+
 boost::filesystem::path initialization_file() {
+    /* Options saved with Job > "Save as default options" win over the shipped file. */
+    boost::filesystem::path user = user_default_file();
+    if ( ! user.empty() && boost::filesystem::exists( user ) ) return user;
     return program_data_path() / "dstorm-config.txt";
 }
 
