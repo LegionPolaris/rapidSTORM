@@ -45,3 +45,6 @@ libtool
 *.tmp
 /site.exp
 .build/
+/macos/sample/result*
+/macos/sample/lamin-b1/result*
+/macos/sample/lamin-b1/lamin-b1-settings.txt
