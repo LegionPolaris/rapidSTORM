@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A running or finished job: its progress, count and result image, then
 /// the output settings the engine still lets the user change while it runs.
@@ -26,7 +27,13 @@ struct JobPage: View {
                     ProgressRow(node: progress)
                 }
             } header: {
-                Text(job.title)
+                HStack(spacing: 6) {
+                    Text(model.title(of: job))
+                    Button { model.jobToRename = job.name } label: { Image(systemName: "pencil") }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .help("Rename this job")
+                }
             }
 
             if let stream = model.stream(of: job) {
@@ -50,9 +57,24 @@ struct JobPage: View {
                             Text("Rebuilding image from the cached localizations…").font(.caption).foregroundStyle(.secondary)
                         }
                         Button("Reload") { model.reloadImage(of: job) }
+                        Button("Export…") { exportImage() }
+                            .disabled(image.image == nil)
+                            .help("Save the rendered image as PNG or TIFF")
                         Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: image.path)) }
                             .disabled(image.image == nil)
                     }
+                }
+            }
+
+            Section {
+                NotesEditor(job: job)
+            } header: {
+                Text("Notes")
+            } footer: {
+                if let path = model.notesPath(of: job) {
+                    Text("Kept in \((path as NSString).lastPathComponent) next to the results.")
+                } else {
+                    Text("Notes are kept next to the results once the job has an output name.")
                 }
             }
 
@@ -65,7 +87,7 @@ struct JobPage: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(job.title)
+        .navigationTitle(model.title(of: job))
         .toolbar {
             if !inOwnWindow {
                 ToolbarItem(placement: .primaryAction) {
@@ -78,6 +100,57 @@ struct JobPage: View {
                 }
             }
         }
+    }
+
+    private func exportImage() {
+        guard let source = model.jobImages[job.name]?.path else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png, .tiff]
+        panel.canSelectHiddenExtension = true
+        panel.nameFieldStringValue = ((source as NSString).lastPathComponent as NSString).deletingPathExtension + ".png"
+        panel.directoryURL = URL(fileURLWithPath: source).deletingLastPathComponent()
+        panel.message = "Choose a name ending in .png (the engine's own file) or .tif."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try model.exportImage(of: job, to: url)
+        } catch {
+            model.alerts.append(SimparmMessage(title: "Could not export the image", message: error.localizedDescription, severity: "Error"))
+        }
+    }
+}
+
+/// Free text about a job, written to disk a moment after typing stops.
+private struct NotesEditor: View {
+    @Environment(EngineModel.self) private var model
+    let job: SimparmNode
+    @State private var draft = ""
+    @State private var saveTask: Task<Void, Never>?
+
+    var body: some View {
+        TextEditor(text: $draft)
+            .font(.body)
+            .frame(minHeight: 60, maxHeight: 160)
+            .scrollContentBackground(.hidden)
+            .overlay(alignment: .topLeading) {
+                if draft.isEmpty {
+                    Text("Sample, conditions, what to look for…")
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 8).padding(.leading, 5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onAppear { draft = model.notes[job.name] ?? "" }
+            .onChange(of: model.notes[job.name] ?? "") { _, now in if now != draft, saveTask == nil { draft = now } }
+            .onChange(of: draft) { _, now in
+                guard now != (model.notes[job.name] ?? "") else { return }
+                saveTask?.cancel()
+                saveTask = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    guard !Task.isCancelled else { return }
+                    model.setNotes(now, of: job)
+                    saveTask = nil
+                }
+            }
     }
 }
 

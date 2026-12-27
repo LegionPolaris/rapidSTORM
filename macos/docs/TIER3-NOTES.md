@@ -96,6 +96,37 @@ the ten seconds the job takes. A job without that output has no plot.
   the group opened a second main window when the app was launched by
   opening a file.
 
+* Added in mac-v0.2.0:
+  * **Job names and notes.** Rename… in the sidebar's context menu, the
+    pencil beside the job's title or Job ▸ Rename Job… gives a job a name
+    of your own; the sidebar, the job page and the job's own window show
+    it (the output files keep their names). A **Notes** box on every job
+    page is saved a moment after typing stops as `<basename>-notes.txt`
+    beside the job's outputs, and is read back when the same basename is
+    run again.
+  * **Export…** under the result image writes the rendered picture as a
+    PNG (a copy of the engine's file) or an LZW-compressed TIFF.
+  * **Default options.** File ▸ Save Options as Defaults stores the
+    current options in `~/Library/Application Support/rapidSTORM/
+    default-settings.txt`; they are applied after the shipped defaults at
+    start and for every New Localization Job. File ▸ Clear Default Options
+    removes the file. The wx app reads the same file.
+  * **Help.** An ⓘ beside every option that the engine documents (121 of
+    them) shows the engine's description in a popover; hovering shows it
+    as a tooltip. The engine documents no individual choice-menu items, so
+    those popovers list only the option itself.
+  * **Report a Problem…** in the Help menu opens a new GitHub issue with
+    the bug template and the version, build number, macOS version and Mac
+    model already filled in; **Copy Engine Log** puts the last 300 lines of
+    the engine's output on the clipboard for pasting into it.
+  * **Steadier image.** The result picture is only reloaded once the PNG
+    on disk ends with its IEND marker, so a file the engine is still
+    writing no longer flashes as a half image; and it is kept centred in
+    its frame until it is zoomed past the frame, so it can no longer be
+    dragged around inside it.
+  * The engine indicator in the toolbar is a fixed-size capsule beside the
+    user-level menu instead of a bare label that could overflow.
+
 ### How settings are loaded
 
 A settings file is the job's option tree written as protocol lines

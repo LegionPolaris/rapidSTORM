@@ -65,6 +65,18 @@ struct RapidSTORMApp: App {
                     .keyboardShortcut("o")
                 Button("Save Settings…") { saveSettings() }
                     .keyboardShortcut("s")
+                Divider()
+                Button("Save Options as Defaults") { model.saveAsDefaults() }
+                    .disabled(model.config == nil)
+                Button("Clear Default Options") { model.clearDefaults() }
+                    .disabled(!model.hasUserDefaults)
+            }
+            CommandGroup(replacing: .help) {
+                Button("rapidSTORM on GitHub") { open("https://github.com/LegionPolaris/rapidSTORM") }
+                Button("Release Notes") { open("https://github.com/LegionPolaris/rapidSTORM/releases") }
+                Divider()
+                Button("Report a Problem…") { reportProblem() }
+                Button("Copy Engine Log") { copyEngineLog() }
             }
             CommandMenu("Job") {
                 Button("Run") { model.run() }
@@ -73,6 +85,8 @@ struct RapidSTORMApp: App {
                 Button("Compare Jobs Side by Side") { compareJobs() }
                     .disabled(model.jobs.isEmpty)
                 Divider()
+                Button("Rename Job…") { model.jobToRename = model.focusedJob?.name }
+                    .disabled(model.focusedJob == nil)
                 Button(model.focusedJob.map { model.isFinished($0) } == false ? "Stop and Close Job" : "Close Job") {
                     if let job = model.focusedJob { model.close(job) }
                 }
@@ -94,6 +108,41 @@ struct RapidSTORMApp: App {
                 }
             }
         }
+    }
+
+    static var versionString: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let v = info["CFBundleShortVersionString"] as? String ?? "?"
+        let b = info["CFBundleVersion"] as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+
+    private func open(_ url: String) {
+        if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+    }
+
+    /// A new issue on GitHub with the version and system fields filled in.
+    private func reportProblem() {
+        var size = 0
+        sysctlbyname("hw.model", nil, &size, nil, 0)
+        var modelName = [CChar](repeating: 0, count: size)
+        sysctlbyname("hw.model", &modelName, &size, nil, 0)
+        let mac = String(cString: modelName)
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        var c = URLComponents(string: "https://github.com/LegionPolaris/rapidSTORM/issues/new")!
+        c.queryItems = [
+            URLQueryItem(name: "template", value: "bug.yml"),
+            URLQueryItem(name: "version", value: RapidSTORMApp.versionString),
+            URLQueryItem(name: "macos", value: "\(os), \(mac)"),
+            URLQueryItem(name: "app", value: "Tier 3 (SwiftUI, from the DMG)"),
+        ]
+        if let u = c.url { NSWorkspace.shared.open(u) }
+    }
+
+    private func copyEngineLog() {
+        let text = (["rapidSTORM \(RapidSTORMApp.versionString), \(ProcessInfo.processInfo.operatingSystemVersionString)"] + model.log.suffix(300)).joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// One window per job, tiled across the screen.

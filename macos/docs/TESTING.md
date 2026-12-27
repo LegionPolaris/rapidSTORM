@@ -44,8 +44,11 @@ Nothing else needs to be installed.
 
 ## Reporting a problem
 
-Open an issue on the repository (the **Bug report** template asks for what
-is needed) with:
+In the SwiftUI app, **Help ▸ Report a Problem…** opens the issue form with
+the version and system fields filled in, and **Help ▸ Copy Engine Log**
+copies the engine's recent output for pasting into it. Otherwise open an
+issue on the repository (the **Bug report** template asks for what is
+needed) with:
 
 - the version from **rapidSTORM ▸ About rapidSTORM** and your macOS version;
 - what you did, what you expected and what happened;

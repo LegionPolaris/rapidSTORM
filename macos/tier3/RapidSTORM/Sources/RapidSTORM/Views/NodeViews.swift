@@ -126,6 +126,40 @@ struct TabbedGroup: View {
     }
 }
 
+/// A small "i" that opens the engine's description of an option.
+struct HelpButton: View {
+    let node: SimparmNode
+    @State private var shown = false
+
+    var body: some View {
+        if node.help.isEmpty {
+            EmptyView()
+        } else {
+            Button { shown.toggle() } label: {
+                Image(systemName: "info.circle").foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(node.help)
+            .popover(isPresented: $shown, arrowEdge: .trailing) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(node.desc).font(.headline)
+                    Text(node.help).fixedSize(horizontal: false, vertical: true)
+                    let options = node.children.filter { !$0.help.isEmpty }
+                    if !options.isEmpty {
+                        Divider()
+                        ForEach(options) { option in
+                            Text(option.title).fontWeight(.medium)
+                            Text(option.help).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(14)
+                .frame(width: 340)
+            }
+        }
+    }
+}
+
 /// One entry, rendered by its simparm type.
 struct EntryRow: View {
     @Environment(EngineModel.self) private var model
@@ -152,11 +186,14 @@ struct BoolRow: View {
     let node: SimparmNode
 
     var body: some View {
-        Toggle(node.desc, isOn: Binding(
-            get: { node.value == "true" },
-            set: { model.set(node, to: $0 ? "true" : "false") }
-        ))
-        .toggleStyle(.switch)
+        HStack {
+            Toggle(node.desc, isOn: Binding(
+                get: { node.value == "true" },
+                set: { model.set(node, to: $0 ? "true" : "false") }
+            ))
+            .toggleStyle(.switch)
+            HelpButton(node: node)
+        }
     }
 }
 
@@ -166,7 +203,10 @@ struct TriggerRow: View {
 
     var body: some View {
         LabeledContent("") {
-            Button(node.desc) { model.trigger(node) }
+            HStack {
+                Button(node.desc) { model.trigger(node) }
+                HelpButton(node: node)
+            }
         }
     }
 }
@@ -196,14 +236,17 @@ struct ChoiceRow: View {
     var body: some View {
         let options = node.children.filter { model.isVisible($0) }
         let value = node.value ?? ""
-        Picker(node.desc, selection: Binding(
-            get: { value },
-            set: { model.set(node, to: $0) }
-        )) {
-            if value.isEmpty || !options.contains(where: { $0.name == value }) {
-                Text("None").tag(value)
+        HStack {
+            Picker(node.desc, selection: Binding(
+                get: { value },
+                set: { model.set(node, to: $0) }
+            )) {
+                if value.isEmpty || !options.contains(where: { $0.name == value }) {
+                    Text("None").tag(value)
+                }
+                ForEach(options) { Text($0.title).tag($0.name) }
             }
-            ForEach(options) { Text($0.title).tag($0.name) }
+            HelpButton(node: node)
         }
         if let chosen = node.child(value), chosen.children.contains(where: { model.isVisible($0) }) {
             GroupBody(node: chosen)
@@ -249,6 +292,7 @@ struct TextRow: View {
                 if !node.unit.isEmpty {
                     Text(node.unit).foregroundStyle(.secondary).frame(minWidth: 36, alignment: .leading)
                 }
+                HelpButton(node: node)
             }
         }
         .onAppear { sync() }
@@ -289,6 +333,7 @@ struct FileRow: View {
                     .focused($focused)
                     .onSubmit { commit() }
                 Button("Choose…") { choose() }
+                HelpButton(node: node)
             }
         }
         .onAppear { draft = node.value ?? "" }

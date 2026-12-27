@@ -11,6 +11,7 @@ struct ContentView: View {
     @Environment(EngineModel.self) private var model
     @State private var selection: SidebarItem?
     @State private var dropTargeted = false
+    @State private var renameDraft = ""
 
     private var sectionNames: String {
         (model.config?.children.map(\.name) ?? []).joined(separator: ",")
@@ -31,8 +32,25 @@ struct ContentView: View {
                     ForEach(UserLevel.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.menu)
+                .fixedSize()
                 .help("Which options are shown: Beginner shows the essentials, Expert everything.")
             }
+        }
+        .onChange(of: model.jobToRename) { _, name in
+            if let name, let job = model.root.child(name) { renameDraft = model.title(of: job) }
+        }
+        .alert("Rename Job", isPresented: Binding(
+            get: { model.jobToRename != nil },
+            set: { shown in if !shown { model.jobToRename = nil } }
+        )) {
+            TextField("Name", text: $renameDraft)
+            Button("Rename") {
+                if let name = model.jobToRename, let job = model.root.child(name) { model.rename(job, to: renameDraft) }
+                model.jobToRename = nil
+            }
+            Button("Cancel", role: .cancel) { model.jobToRename = nil }
+        } message: {
+            Text("The name is shown in the sidebar and window titles; the output files keep their names.")
         }
         .onChange(of: sectionNames, initial: true) { _, _ in
             if case .section(let name) = selection, model.config?.child(name) != nil { return }
@@ -94,8 +112,12 @@ struct StatusBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(colour).frame(width: 8, height: 8)
-            Text(text).font(.callout).foregroundStyle(.secondary)
+            Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(.quaternary.opacity(0.5), in: Capsule())
+        .fixedSize()
         .help("State of the rapidSTORM engine process")
     }
 
@@ -169,14 +191,19 @@ struct JobSidebarRow: View {
     var body: some View {
         let finished = model.isFinished(job)
         HStack {
-            Label(job.title, systemImage: finished ? "checkmark.circle.fill" : "circle.dotted")
+            Label(model.title(of: job), systemImage: finished ? "checkmark.circle.fill" : "circle.dotted")
                 .foregroundStyle(finished ? Color.green : Color.accentColor)
+                .lineLimit(1)
             Spacer()
+            if !(model.notes[job.name] ?? "").isEmpty {
+                Image(systemName: "note.text").foregroundStyle(.secondary).help("This job has notes")
+            }
             if let n = model.localizationCount(of: job) {
                 Text("\(n)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
             }
         }
         .contextMenu {
+            Button("Rename…") { model.jobToRename = job.name }
             Button("Open in New Window") { JobWindows.shared.open(job, model: model) }
             if model.isFinished(job) {
                 Button("Close Job") { model.close(job) }
@@ -223,7 +250,7 @@ struct JobWindow: View {
         }
         let host = NSHostingController(rootView: JobWindow(name: job.name).environment(model))
         let window = NSWindow(contentViewController: host)
-        window.title = job.title
+        window.title = model.title(of: job)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.setContentSize(NSSize(width: 720, height: 900))
         window.isReleasedWhenClosed = false
@@ -231,6 +258,7 @@ struct JobWindow: View {
         windows[job.name] = window
         let name = job.name
         model.onJobClosed = { [weak self] closed in self?.windows[closed]?.close() }
+        model.onJobRenamed = { [weak self] renamed, title in self?.windows[renamed]?.title = title }
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.windows[name] = nil }
         }

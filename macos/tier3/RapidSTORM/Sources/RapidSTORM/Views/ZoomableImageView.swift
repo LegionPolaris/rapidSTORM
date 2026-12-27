@@ -77,6 +77,7 @@ struct ZoomableImageCanvas: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let canvas = ImageCanvas()
         let sv = NSScrollView()
+        sv.contentView = CenteringClipView()   // the picture sits in the middle until it is zoomed past the frame
         sv.documentView = canvas
         sv.hasHorizontalScroller = true
         sv.hasVerticalScroller = true
@@ -125,6 +126,19 @@ struct ZoomableImageCanvas: NSViewRepresentable {
         }
 
         deinit { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
+    }
+}
+
+/// Keeps a document smaller than the frame centred, so the picture cannot be
+/// dragged around inside its frame; panning only works once it overflows.
+final class CenteringClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var rect = super.constrainBoundsRect(proposedBounds)
+        guard let doc = documentView else { return rect }
+        let frame = doc.frame
+        if frame.width < rect.width { rect.origin.x = frame.minX - (rect.width - frame.width) / 2 }
+        if frame.height < rect.height { rect.origin.y = frame.minY - (rect.height - frame.height) / 2 }
+        return rect
     }
 }
 

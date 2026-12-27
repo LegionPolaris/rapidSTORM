@@ -64,6 +64,16 @@ struct EngineLocation {
     var focusedJob: SimparmNode? { focusedJobName.flatMap { root.child($0) } }
     /// Told when a job is dropped, so its window can close.
     var onJobClosed: ((String) -> Void)?
+    /// Titles the user gave jobs; the engine's own "dStorm Job NN" otherwise.
+    private(set) var jobTitles: [String: String] = [:]
+    /// Told when a job is renamed (job name, new title), so its window can follow.
+    var onJobRenamed: ((String, String) -> Void)?
+    /// The job a "Rename…" command asked about; the main window shows the dialog.
+    var jobToRename: String?
+    /// Notes typed on a job page, kept next to the job's outputs as <basename>-notes.txt.
+    private(set) var notes: [String: String] = [:]
+    /// Result files seen incomplete (still being written) on the last poll.
+    private var incompleteImages: Set<String> = []
 
     private var parser: ProtocolParser!
     private var process: EngineProcess?
@@ -99,6 +109,7 @@ struct EngineLocation {
             // The engine starts with a bare job; the GUI's "Default" job is
             // the default settings file replayed into it, as the wx GUI does.
             if let defaults = self.defaultConfig { self.loadSettings(from: defaults, announce: false) }
+            if self.hasUserDefaults { self.loadSettings(from: EngineModel.userDefaultsURL, announce: false) }
             for url in self.pendingSettingsFiles { self.open(url) }
             self.pendingSettingsFiles.removeAll()
         }
@@ -203,12 +214,7 @@ struct EngineLocation {
             }
             let oldBase = info.basename ?? config.descendant(named: "Basename")?.value ?? ""
             if !oldBase.isEmpty {
-                // The basename is usually the input file's path; the engine drops its
-                // extension when it derives output names, so drop it before tagging.
-                var stem = oldBase
-                if ["tif", "tiff", "sif", "stk", "ome"].contains((stem as NSString).pathExtension.lowercased()) {
-                    stem = (stem as NSString).deletingPathExtension
-                }
+                let stem = EngineModel.stem(of: oldBase)
                 let newBase = stem + tag
                 if let b = config.descendant(named: "Basename") { self.set(b, to: newBase) }
                 // Output names that followed the old basename are emptied, so the
@@ -225,6 +231,93 @@ struct EngineLocation {
         } else {
             apply()
         }
+    }
+
+    /// The basename is usually the input file's path; the engine drops its
+    /// extension when it derives output names.
+    static func stem(of basename: String) -> String {
+        if ["tif", "tiff", "sif", "stk", "ome"].contains((basename as NSString).pathExtension.lowercased()) {
+            return (basename as NSString).deletingPathExtension
+        }
+        return basename
+    }
+
+    // MARK: titles and notes
+
+    func title(of job: SimparmNode) -> String { jobTitles[job.name] ?? job.title }
+
+    func rename(_ job: SimparmNode, to title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        jobTitles[job.name] = trimmed.isEmpty ? nil : trimmed
+        onJobRenamed?(job.name, self.title(of: job))
+    }
+
+    /// Where a job's notes live: beside its outputs, or nowhere until the job has an output name.
+    func notesPath(of job: SimparmNode) -> String? {
+        if let b = runInfo[job.name]?.basename, !b.isEmpty { return EngineModel.stem(of: b) + "-notes.txt" }
+        if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
+            return (image as NSString).deletingPathExtension + "-notes.txt"
+        }
+        return nil
+    }
+
+    func setNotes(_ text: String, of job: SimparmNode) {
+        notes[job.name] = text
+        guard let path = notesPath(of: job) else { return }
+        if text.isEmpty {
+            try? FileManager.default.removeItem(atPath: path)
+        } else {
+            try? text.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Read notes written in an earlier session, once the job's output name is known.
+    private func loadNotes(of job: SimparmNode) {
+        guard notes[job.name] == nil, let path = notesPath(of: job) else { return }
+        notes[job.name] = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+    }
+
+    // MARK: export
+
+    /// Write the job's result image as PNG (a copy of the engine's file) or TIFF.
+    func exportImage(of job: SimparmNode, to url: URL) throws {
+        guard let source = jobImages[job.name]?.path else { throw CocoaError(.fileNoSuchFile) }
+        let fm = FileManager.default
+        if url.pathExtension.lowercased() == "png" {
+            if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+            try fm.copyItem(atPath: source, toPath: url.path)
+        } else {
+            guard let image = NSImage(contentsOfFile: source),
+                  let rep = image.representations.compactMap({ $0 as? NSBitmapImageRep }).first,
+                  let data = rep.representation(using: .tiff, properties: [.compressionMethod: NSBitmapImageRep.TIFFCompression.lzw.rawValue]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try data.write(to: url)
+        }
+        append(log: "exported \(title(of: job)) image to \(url.path)")
+    }
+
+    // MARK: user defaults
+
+    /// Options the user saved as the starting point for new jobs.
+    static let userDefaultsURL: URL = {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return base.appendingPathComponent("rapidSTORM/default-settings.txt")
+    }()
+
+    var hasUserDefaults: Bool { FileManager.default.fileExists(atPath: EngineModel.userDefaultsURL.path) }
+
+    func saveAsDefaults() {
+        let url = EngineModel.userDefaultsURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        send("serialize \(url.path)")
+        alerts.append(SimparmMessage(title: "Default options saved",
+                                     message: "New jobs start from the current options. Use File ▸ Clear Default Options to return to rapidSTORM's own defaults.",
+                                     severity: "Notice"))
+    }
+
+    func clearDefaults() {
+        try? FileManager.default.removeItem(at: EngineModel.userDefaultsURL)
     }
 
     /// Open a file the user handed to the app: a settings file is loaded,
@@ -295,6 +388,7 @@ struct EngineLocation {
 
     func newJob() {
         if let defaultConfig { loadSettings(from: defaultConfig, announce: false) }
+        if hasUserDefaults { loadSettings(from: EngineModel.userDefaultsURL, announce: false) }
     }
 
     func saveSettings(to url: URL) {
@@ -391,6 +485,9 @@ struct EngineLocation {
         rebinning.remove(job.name)
         streams[job.name] = nil
         runInfo[job.name] = nil
+        jobTitles[job.name] = nil
+        notes[job.name] = nil
+        incompleteImages.remove(job.name)
         if focusedJobName == job.name { focusedJobName = nil }
         onJobClosed?(job.name)
     }
@@ -408,6 +505,7 @@ struct EngineLocation {
             streams[job.name]?.poll()
             // A job that was already complete when its tree arrived never reports a progress change.
             if jobTimes[job.name]?.finished == nil, isFinished(job) { jobTimes[job.name]?.finished = Date() }
+            loadNotes(of: job)
             guard let output = imageOutput(of: job), let path = output.child("ToFile")?.value, !path.isEmpty else { continue }
             let finished = isFinished(job)
             let current = jobImages[job.name]
@@ -418,7 +516,12 @@ struct EngineLocation {
             // Reload when the file changed, and once more after the job finished.
             let attrs = try? FileManager.default.attributesOfItem(atPath: path)
             let modified = attrs?[.modificationDate] as? Date ?? .distantPast
-            if current == nil || modified > current!.updated || current!.path != path {
+            if current == nil || modified > current!.updated || current!.path != path || incompleteImages.contains(job.name) {
+                // The engine rewrites the file in place; a PNG without its end
+                // marker is still being written and would show as a flash of
+                // half an image. Keep the old picture and look again next tick.
+                guard EngineModel.isCompleteImageFile(path) else { incompleteImages.insert(job.name); continue }
+                incompleteImages.remove(job.name)
                 let image = NSImage(contentsOfFile: path)
                 if image != nil || current == nil {
                     jobImages[job.name] = JobImage(image: image, path: path, updated: modified)
@@ -432,6 +535,17 @@ struct EngineLocation {
                 rebinning.remove(job.name)
             }
         }
+    }
+
+    /// A PNG is complete once its IEND chunk is on disk; other formats are taken as they are.
+    static func isCompleteImageFile(_ path: String) -> Bool {
+        guard (path as NSString).pathExtension.lowercased() == "png",
+              let handle = FileHandle(forReadingAtPath: path) else { return true }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd(), size >= 8 else { return false }
+        try? handle.seek(toOffset: size - 8)
+        let tail = (try? handle.read(upToCount: 8)) ?? Data()
+        return tail == Data([0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82])
     }
 
     func reloadImage(of job: SimparmNode) {
