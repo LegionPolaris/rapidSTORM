@@ -3,6 +3,9 @@
 
 #include <memory>
 
+#if __cplusplus >= 201402L
+using std::make_unique;
+#else
 // This is a hack to provide std::make_unique functionality until C++14
 // arrives. It can be safely replaced by `using std::make_unique`.
 template<typename T, typename... Args>
@@ -10,5 +13,6 @@ std::unique_ptr<T> make_unique(Args&&... args)
 {
     return std::unique_ptr<T>(new T(std::forward<Args>(args)...));
 }
+#endif
 
 #endif

@@ -18,6 +18,10 @@ std::auto_ptr<wxConfig> get_wxConfig() {
 }
 
 boost::filesystem::path program_data_path() {
+    /* Relocatable installations (e.g. a macOS .app bundle) point here. */
+    if ( const char* env_dir = getenv("RAPIDSTORM_DATA_DIR") )
+        return boost::filesystem::path(env_dir);
+
     boost::filesystem::path result(CONFIG_FILE_DIR);
 
     std::auto_ptr<wxConfig> config( get_wxConfig() );

@@ -1,6 +1,7 @@
 #ifndef DSTORM_SPOTFITTER_H
 #define DSTORM_SPOTFITTER_H
 
+#include <iterator>
 #include "engine/Image_decl.h"
 #include "engine/FitPosition.h"
 #include "Localization_decl.h"
@@ -20,7 +21,7 @@ namespace spot_fitter {
       public:
          virtual ~Implementation() {}
 
-         typedef IteratorTypeErasure::any_iterator< dStorm::Localization, boost::incrementable_traversal_tag >
+         typedef IteratorTypeErasure::any_iterator< dStorm::Localization, std::output_iterator_tag >
             iterator;
 
          /** \param spot        Position at which to fit

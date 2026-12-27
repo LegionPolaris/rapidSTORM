@@ -1,5 +1,6 @@
 #ifndef DSTORM_REALIGN_STACK
-#if __x86_64 == 1 && __linux == 1
+#if (__x86_64 == 1 && __linux == 1) || !(defined(__i386__) || defined(__x86_64__))
+/* Stack realignment is only needed (and the attribute only exists) on x86. */
 #define DSTORM_REALIGN_STACK
 #else
 /** The REALIGN_STACK macro is necessary on Windows platforms and under valgrind's helgrind, both of which have a 4 byte stack alignment. 

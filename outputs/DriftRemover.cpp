@@ -33,8 +33,8 @@ struct ControlPoint {
     frame_index time;
     samplepos correction;
 
-    bool operator< ( const ControlPoint& o ) { return time < o.time; }
-    bool operator< ( frame_index t ) { return time < t; }
+    bool operator< ( const ControlPoint& o ) const { return time < o.time; }
+    bool operator< ( frame_index t ) const { return time < t; }
 };
 
 std::istream& operator>>( std::istream& i, ControlPoint& rv ) {

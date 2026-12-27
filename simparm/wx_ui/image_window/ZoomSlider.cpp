@@ -14,7 +14,11 @@ ZoomSlider::ZoomSlider( wxWindow *parent, Canvas &canvas )
   listener(NULL)
 {
     SetLineSize( 5 );
+#if wxCHECK_VERSION(3,0,0)
+    SetTickFreq( 1 );
+#else
     SetTickFreq( 1, 1 );
+#endif
     canvas.set_listener( this );
 }
 

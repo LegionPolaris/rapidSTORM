@@ -80,7 +80,7 @@ inline void add_attributes( boost::units::quantity<Unit,Value>, boost::ptr_vecto
 template <typename Inner>
 inline void add_attributes( boost::optional<Inner>, boost::ptr_vector< BaseAttribute >& t );
 template <typename Derived>
-inline void add_attributes( Eigen::MatrixBase<Derived> d, boost::ptr_vector< BaseAttribute >& t );
+inline void add_attributes( const Eigen::MatrixBase<Derived>& d, boost::ptr_vector< BaseAttribute >& t );
 
 template <typename Unit, typename Value> 
 inline void add_attributes( boost::units::quantity<Unit,Value>, boost::ptr_vector< BaseAttribute >& t )
@@ -96,7 +96,7 @@ void add_attributes( boost::optional<Inner>, boost::ptr_vector< BaseAttribute >&
     t.push_back( new Attribute<bool>("is_optional", true) );
 }
 template <typename Derived>
-void add_attributes( Eigen::MatrixBase<Derived> d, boost::ptr_vector< BaseAttribute >& t ) {
+void add_attributes( const Eigen::MatrixBase<Derived>& d, boost::ptr_vector< BaseAttribute >& t ) {
     add_attributes( typename Derived::Scalar(), t );
     t.push_back( new Attribute<int>("rows", Derived().rows()) );
     t.push_back( new Attribute<int>("columns", Derived().cols()) );

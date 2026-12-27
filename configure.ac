@@ -56,8 +56,8 @@ tinyxml_has_pkgconfig=yes
 PKG_CHECK_MODULES([tinyxml], [tinyxml], , [tinyxml_has_pkgconfig=no])
 if test "$tinyxml_has_pkgconfig" = no; then
     tinyxml_CFLAGS=
-    AC_CHECK_HEADER([tinyxml.h], [ true ], [ AC_ERROR([tinyxml.h header file not found]) ] )
-    AC_CHECK_LIB([tinyxml], [main], [ tinyxml_LIBS="-ltinyxml" ], [ AC_ERROR([tinyxml library not found]) ] )
+    AC_CHECK_HEADER([tinyxml.h], [ true ], [ AC_MSG_ERROR([tinyxml.h header file not found]) ] )
+    AC_CHECK_LIB([tinyxml], [main], [ tinyxml_LIBS="-ltinyxml" ], [ AC_MSG_ERROR([tinyxml library not found]) ] )
 fi
 AC_SUBST([tinyxml_LIBS])
 AC_SUBST([tinyxml_CFLAGS])
@@ -78,7 +78,7 @@ AC_CHECK_HEADERS([Eigen/SparseCholesky], , ,
 [
 #include <Eigen/Sparse>
 ])
-AC_CHECK_HEADER([boost/utility.hpp], [], [AC_ERROR([Missing boost headers])])
+AC_CHECK_HEADER([boost/utility.hpp], [], [AC_MSG_ERROR([Missing boost headers])])
 AC_CHECK_HEADERS([tiffio.h])
 
 # Checks for typedefs, structures, and compiler characteristics.
@@ -92,13 +92,13 @@ AC_STRUCT_TM
 AC_CHECK_FUNCS([malloc floor sqrt strerror usleep getrusage])
 
 # Checks for libraries.
-AC_CHECK_LIB([boost_filesystem], [main], [boost_filesystem_LIB=-lboost_filesystem], [AC_ERROR(boost filesystem library not found)])
-AC_CHECK_LIB([boost_system], [main], [boost_system_LIB=-lboost_system], [AC_ERROR(boost system library not found)])
+AC_CHECK_LIB([boost_filesystem], [main], [boost_filesystem_LIB=-lboost_filesystem], [AC_MSG_ERROR(boost filesystem library not found)])
+AC_CHECK_LIB([boost_system], [main], [boost_system_LIB=-lboost_system], [boost_system_LIB=])
 AC_CHECK_LIB([boost_thread], [main], [boost_thread_LIB=-lboost_thread])
 AC_CHECK_LIB([boost_thread_win32], [main], [boost_thread_LIB=-lboost_thread_win32])
 AS_IF([test "x$ac_cv_lib_boost_thread_main" = "xno" -a "x$ac_cv_lib_boost_thread_win32_main" = "xno"],
-    [AC_ERROR([No boost thread library found])], [])
-AC_CHECK_LIB([boost_unit_test_framework], [main], [boost_unit_test_LIB=-lboost_unit_test_framework], [AC_ERROR(boost unit test library not found)])
+    [AC_MSG_ERROR([No boost thread library found])], [])
+AC_CHECK_LIB([boost_unit_test_framework], [main], [boost_unit_test_LIB=-lboost_unit_test_framework], [AC_MSG_ERROR(boost unit test library not found)])
 AC_SUBST([boost_filesystem_LIB])
 AC_SUBST([boost_system_LIB])
 AC_SUBST([boost_thread_LIB])
@@ -108,7 +108,7 @@ AC_CHECK_LIB([ws2_32], [main], [libb64_LIBS="$libb64_LIBS -lws2_32"])
 AC_CHECK_LIB([mswsock], [main], [libb64_LIBS="$libb64_LIBS -lmswsock"])
 AC_SUBST([libb64_LIBS], "$libb64_LIBS")
 
-AC_CHECK_LIB([tiff], [main], [GraphicsMagick_LIBS="$GraphicsMagick_LIBS -ltiff"], [AC_ERROR(tiff library not found)])
+AC_CHECK_LIB([tiff], [main], [GraphicsMagick_LIBS="$GraphicsMagick_LIBS -ltiff"], [AC_MSG_ERROR(tiff library not found)])
 AC_SUBST([GraphicsMagick_LIBS], "$GraphicsMagick_LIBS")
 
 AC_CHECK_LIB([protobuf], [main], [protobuf_LIBS="-lprotobuf"], [])
@@ -182,6 +182,30 @@ AC_ARG_ENABLE([documentation], [AS_HELP_STRING([--enable-documentation],
     [],
     [enable_documentation=yes])
 AM_CONDITIONAL([BUILD_DOCUMENTATION], [test "$enable_documentation" = 'yes'])
+
+dnl doc/guilabels.h is a build input for simparm/GUILabelTable.cpp, not
+dnl documentation, so it is generated here when the doc subdirectory is off.
+AC_PATH_PROG([XSLTPROC], [xsltproc])
+AC_ARG_VAR([XML_CATALOG_FILES],
+    [XML catalogs for xsltproc; defaults to doc/macos-catalog.xml when Homebrew's DocBook is found])
+if test -z "$XML_CATALOG_FILES" && test -f /opt/homebrew/etc/xml/catalog; then
+    XML_CATALOG_FILES="`cd "$srcdir" && pwd`/doc/macos-catalog.xml"
+fi
+if test -n "$XML_CATALOG_FILES"; then
+    GUILABELS_ENV="XML_CATALOG_FILES='$XML_CATALOG_FILES'"
+else
+    GUILABELS_ENV=
+fi
+AC_SUBST([GUILABELS_ENV])
+if test "$enable_documentation" != 'yes'; then
+    if test -z "$XSLTPROC" && ! test -f "$srcdir/doc/guilabels.h"; then
+        AC_MSG_ERROR([xsltproc is required to generate doc/guilabels.h])
+    fi
+    build_date=`LC_ALL=C date "+%B %d, %Y"`
+    AC_SUBST([BUILD_DATE], "$build_date")
+    AC_SUBST([BUILD_YEAR], `date +%Y`)
+    AC_CONFIG_FILES([doc/version.ent])
+fi
 
 AM_OPTIONS_WXCONFIG
 reqwx=2.4.0

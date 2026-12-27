@@ -93,7 +93,7 @@ round( const Eigen::MatrixBase<Derived>& m )
     return m.unaryExpr( round_functor< typename Derived::Scalar >() );
 }
 
-#if EIGEN_MINOR_VERSION < 2
+#if !EIGEN_VERSION_AT_LEAST(3,2,0)
 template <typename Derived>
 const Eigen::CwiseUnaryOp< 
     round_functor< typename Derived::Scalar >,
@@ -134,7 +134,7 @@ floor( const Eigen::MatrixBase<Derived>& m )
     return m.unaryExpr( floor_functor< typename Derived::Scalar >() );
 }
 
-#if EIGEN_MINOR_VERSION < 2
+#if !EIGEN_VERSION_AT_LEAST(3,2,0)
 template <typename Derived>
 const Eigen::CwiseUnaryOp< 
     floor_functor< typename Derived::Scalar >,
@@ -175,7 +175,7 @@ ceil( const Eigen::MatrixBase<Derived>& m )
     return m.unaryExpr( ceil_functor< typename Derived::Scalar >() );
 }
 
-#if EIGEN_MINOR_VERSION < 2
+#if !EIGEN_VERSION_AT_LEAST(3,2,0)
 template <typename Derived>
 const Eigen::CwiseUnaryOp< 
     ceil_functor< typename Derived::Scalar >,

@@ -33,7 +33,7 @@ void check_concurrency() {
 }
 
 boost::unit_test::test_suite* make_unit_tests() {
-    boost::unit_test::test_suite* rv = BOOST_TEST_SUITE( "gaussian_psf" );
+    boost::unit_test::test_suite* rv = BOOST_TEST_SUITE( "simparm_text_stream" );
     rv->add( BOOST_TEST_CASE( &check_concurrency ) );
     return rv;
 }

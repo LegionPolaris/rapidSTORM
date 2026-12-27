@@ -8,9 +8,11 @@ AUTOMAKE_OPTIONS = subdir-objects dejagnu
 
 AM_CPPFLAGS = -DBOOST_TEST_DYN_LINK
 # TODO: This flag is only needed for old Eigen3 versions up to the fix of Eigen bug 477
-AM_CXXFLAGS = -Wno-enum-compare -std=c++0x -Wno-deprecated-declarations -Wnon-virtual-dtor
+AM_CXXFLAGS = -Wno-enum-compare -std=gnu++14 -Wno-deprecated-declarations -Wnon-virtual-dtor
 # Workaround for https://github.com/google/protobuf/issues/1797
 AM_CXXFLAGS += -Wno-misleading-indentation
+# Boost >= 1.73 no longer puts _1.._9 in the global namespace; the code relies on it everywhere.
+AM_CXXFLAGS += -DBOOST_BIND_GLOBAL_PLACEHOLDERS -include boost/bind.hpp
 
 # Doxygen support
 @DX_RULES@
@@ -72,7 +74,21 @@ if HAVE_PROTOBUF
 BUILT_SOURCES += $(PROTO_GENERATED)
 endif
 
+if BUILD_DOCUMENTATION
 all-local : doxygen-doc
+else
+# The doc subdirectory normally generates this header; without it, build it here.
+GUILABELS_INPUTS = $(srcdir)/doc/rapidstorm.xml $(srcdir)/doc/ui.xml \
+    $(srcdir)/doc/usage-examples.xml $(srcdir)/doc/input-options.xml \
+    $(srcdir)/doc/output-options.xml $(srcdir)/doc/errors.xml \
+    $(srcdir)/doc/fundamentals.xml $(srcdir)/doc/engine_options.xml \
+    $(srcdir)/doc/bibliography.xml doc/version.ent
+BUILT_SOURCES += doc/guilabels.h
+CLEANFILES += doc/guilabels.h
+doc/guilabels.h : $(srcdir)/doc/rapidstorm_guilabels.xsl $(GUILABELS_INPUTS)
+	$(AM_V_GEN)cd doc && $(GUILABELS_ENV) $(XSLTPROC) --nonet --path .: --xinclude \
+	    -o guilabels.h $(abs_srcdir)/doc/rapidstorm_guilabels.xsl $(abs_srcdir)/doc/rapidstorm.xml
+endif
 
 clean-local :
 	-rm -fr test-temp-dir

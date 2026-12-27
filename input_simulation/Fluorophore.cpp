@@ -177,8 +177,8 @@ int Fluorophore::glareInImage(gsl_rng *rng,
                         if ( ! targetImage.plane(plane).contains(pos) )
                             continue;
 
-                        photonPart = p.densities( (x+p.range[0])/camera::pixel,
-                                                (y+p.range[1])/camera::pixel );
+                        photonPart = p.densities( int((x+p.range[0])/camera::pixel),
+                                                int((y+p.range[1])/camera::pixel) );
                         photonCount = gsl_ran_binomial(rng, photonPart,
                                                 totalPhotons);
                         photonSum += photonCount;
