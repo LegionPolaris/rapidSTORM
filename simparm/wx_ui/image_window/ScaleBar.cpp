@@ -1,5 +1,6 @@
 #include "simparm/wx_ui/image_window/ScaleBar.h"
 #include "simparm/wx_ui/image_window/helpers.h"
+#include <wx/settings.h>
 
 #include "debug.h"
 
@@ -48,8 +49,11 @@ void ScaleBar::draw( wxDC &dc )
     dc.Clear();
 
     wxSize size = GetClientSize();
-    dc.SetPen( *wxBLACK_PEN );
-    dc.SetBrush( *wxBLACK_BRUSH );
+    /* Draw in the text colour so the bar stays visible in dark mode. */
+    wxColour ink = wxSystemSettings::GetColour( wxSYS_COLOUR_WINDOWTEXT );
+    dc.SetPen( wxPen( ink ) );
+    dc.SetBrush( wxBrush( ink ) );
+    dc.SetTextForeground( ink );
     dc.DrawRectangle( 0, 0, size.GetWidth(), 8 );
 
     Resolution::PerPixel display_res = resolution.value * zoom_factor;

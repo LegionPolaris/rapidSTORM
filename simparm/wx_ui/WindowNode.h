@@ -9,10 +9,10 @@ namespace simparm {
 namespace wx_ui {
 
 class WindowNode : public InnerNode {
-    Sizer sizer;
-    WindowSpecification window;
     virtual boost::shared_ptr<Window> create_window();
   protected:
+    Sizer sizer;
+    WindowSpecification window;
     void set_self_growing() { window.proportion = 1; }
   public:
     WindowNode( boost::shared_ptr<Node> n, std::string name ) ;
@@ -33,6 +33,8 @@ class TopWindowNode : public WindowNode {
     TopWindowNode( boost::shared_ptr<Node> n, std::string name )
         : WindowNode(n, name), needs_fit_inside(new bool(false)) {}
     boost::function0<void> get_relayout_function();
+    /* The only entry attached directly to a page is its Run button. */
+    void add_entry_line( LineSpecification& l ) { sizer.add_action_line( l.contents ); }
 };
 
 }

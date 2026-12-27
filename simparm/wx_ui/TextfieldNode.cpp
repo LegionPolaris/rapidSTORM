@@ -10,6 +10,7 @@
 #include <wx/bitmap.h>
 #include <wx/dcmemory.h>
 #include <wx/dnd.h>
+#include <wx/settings.h>
 
 #include "simparm/wx_ui/TextfieldNode.h"
 
@@ -260,7 +261,8 @@ TextCtrl::TextCtrl( wxWindow* parent, boost::shared_ptr< BaseAttributeHandle > v
     optional( new wxCheckBox( this, wxID_ANY, wxT("") ) ),
     chain(NULL), unchain(NULL),
     value(value),
-    uncommitted_bg( 255, 200, 200 ),
+    /* Light text on light pink is unreadable, so use a darker red in dark mode. */
+    uncommitted_bg( wxSystemSettings::GetAppearance().IsDark() ? wxColour( 120, 50, 50 ) : wxColour( 255, 200, 200 ) ),
     rows(rows),
     columns( columns ),
     chained( true )
@@ -296,6 +298,10 @@ TextCtrl::TextCtrl( wxWindow* parent, boost::shared_ptr< BaseAttributeHandle > v
     if ( chain ) outer_sizer->Add( chain );
     if ( unchain ) outer_sizer->Add( unchain );
     SetSizer( outer_sizer );
+    /* The fields are stretched by the page's growable column, so their
+     * natural width must not set the page's minimum width: a page wider
+     * than its window gets clipped at the right edge. */
+    SetMinSize( wxSize( 60 * columns, -1 ) );
 }
 
 void TextCtrl::make_file_drop_target() {

@@ -1,6 +1,7 @@
 #include "simparm/wx_ui/image_window/Key.h"
 #include "simparm/wx_ui/image_window/helpers.h"
 #include <wx/dcbuffer.h>
+#include <wx/settings.h>
 #include <algorithm>
 #include <math.h>
 
@@ -119,6 +120,8 @@ void Key::draw_key( int index, wxDC &dc )
             dc.SetBrush( background_brush );
             dc.DrawRectangle( overdraw_box );
 
+            /* The default text colour is black, invisible in dark mode. */
+            dc.SetTextForeground( wxSystemSettings::GetColour( wxSYS_COLOUR_WINDOWTEXT ) );
             dc.DrawText( wxString(cbuffer), text_box.GetTopLeft() );
         }
     }
@@ -137,9 +140,15 @@ void Key::draw_keys( const std::vector<KeyChange>& kcs )
         int reverse_index = num_keys - i->index - 1;
         colors[reverse_index] = i->color;
         values[reverse_index] = i->value;
-
-        draw_key( reverse_index, buffer );
     }
+
+    /* Redraw the whole key rather than only the changed entries: the
+     * labels of a changed entry do not always cover the ones drawn
+     * earlier, which left old values showing through. */
+    buffer.SetBackground( background_brush );
+    buffer.Clear();
+    for (int i = 0; i < num_keys; i++)
+        draw_key( i, buffer );
 }
 
 void Key::OnPaint( wxPaintEvent& event )
@@ -179,6 +188,9 @@ void Key::resize( const Declaration &decl ) {
 
     wxClientDC base( this );
     wxBufferedDC dc( &base, *buffer );
+    /* Without a background brush, Clear() leaves the old labels in the
+     * buffer and the new ones are drawn over them. */
+    dc.SetBackground( background_brush );
     dc.Clear();
 
     for (int i = 0; i < num_keys; i++)
@@ -277,7 +289,7 @@ void make_editable( wxTextCtrl *o, bool e ) {
             o->SetBackgroundStyle( wxBG_STYLE_SYSTEM );
         else {
             o->SetBackgroundStyle( wxBG_STYLE_COLOUR );
-            o->SetBackgroundColour( *wxLIGHT_GREY );
+            o->SetBackgroundColour( wxSystemSettings::GetColour( wxSYS_COLOUR_BTNFACE ) );
         }
     }
 }

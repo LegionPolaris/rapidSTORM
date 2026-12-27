@@ -29,6 +29,9 @@ struct WindowSpecification : public boost::noncopyable {
     boost::shared_ptr<Window> window;
     std::string name;
     int proportion;
+    /* True for a window that is a titled section of its page (a group
+     * card); the page lists such windows in its sidebar. */
+    bool section;
     std::vector< boost::function0<void> > removal_instructions;
 
     WindowSpecification();

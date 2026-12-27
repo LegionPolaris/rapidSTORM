@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include "simparm/wx_ui/image_window/ImageWindow.h"
+#include "simparm/wx_ui/App.h"
 #include "simparm/wx_ui/image_window/Canvas.h"
 #include "simparm/wx_ui/image_window/ZoomSlider.h"
 #include "simparm/wx_ui/image_window/Key.h"
@@ -97,6 +98,15 @@ Window::Window(
 }
 
 void Window::UserClosedWindow(wxCloseEvent& e) {
+    if ( App::is_quitting() ) {
+        /* The program is ending and the job that feeds this window is
+         * being torn down in its own thread. Telling the job that its
+         * window closed would change its "show output" setting, whose
+         * widget may already be gone, so just cut the window loose. */
+        data_source->disconnect();
+        this->Destroy();
+        return;
+    }
     data_source->notice_closed_data_window();
 
     if ( ! data_source->notify_of_closed_window_before_disconnect() ) {

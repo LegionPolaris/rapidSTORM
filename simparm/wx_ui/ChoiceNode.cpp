@@ -65,6 +65,8 @@ public:
           vc( vc )
     {
         idents[""] = NULL;
+            /* Sized by the page's growable column, not by the longest entry. */
+        SetMinSize( wxSize( 160, -1 ) );
     }
 
     ~ChoiceWidget() {}

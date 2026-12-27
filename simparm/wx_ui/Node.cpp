@@ -28,7 +28,7 @@ namespace wx_ui {
 namespace bl = boost::lambda;
 
 WindowSpecification::WindowSpecification()
-: window( new Window() ), proportion(0)
+: window( new Window() ), proportion(0), section(false)
 {}
 
 WindowSpecification::~WindowSpecification() {
