@@ -150,7 +150,7 @@ class SupportPointProjection::PointOrdering
 : public std::binary_function< ImagePosition, ImagePosition, bool >
 {
   public:
-    bool operator()( const ImagePosition& a, const ImagePosition& b ) {
+    bool operator()( const ImagePosition& a, const ImagePosition& b ) const {
         for (int i = 0; i < a.rows(); ++i) {
             if ( a[i] < b[i] )
                 return true;

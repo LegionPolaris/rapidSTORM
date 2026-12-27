@@ -7,21 +7,15 @@ headless localisation job on a synthetic 30-frame TIFF finds 146 spots with a me
 position error of 0.10 px against the simulated truth. The job gives byte-identical
 output when run through the .app and through the plain build.
 
-## Layout of this folder
+## Where things are now
 
-- `rapidSTORM.app`         deployable bundle (38 MB), arm64, macOS 15.0 or later
-- `rapidSTORM-3.3.2-macos-arm64.zip`  the same bundle zipped for transfer (13 MB)
-- `make-app.sh`            builds the bundle from an installed prefix (see "App bundle")
-- `rapidstorm/`            patched source tree (git branch `macos-arm64` on top of upstream master = 3.3.2)
-- `rapidstorm-macos-arm64.patch`  the same patches as one diff (31 files, ~390 lines)
-- `readsif-macos.patch`    the fix for the Andor SIF reader library
-- `rapidstorm-arm64/`      bare relocatable build: `bin/rapidstorm`, `lib/libreadsif.1.dylib` (needs Homebrew)
-- `e2e-sample/`            synthetic test stack, generator, accuracy checker, and the outputs
-- `downloads/`             upstream tarballs (tinyxml 2.6.2, readsif 1.4.0)
-- `logs/`                  brew/autoreconf/configure logs
-
-The build itself was done in a space-free scratch directory because autotools/libtool
-cannot cope with the space in "Application Support". Rebuild anywhere without spaces.
+These notes were written while the port was done in a loose folder; the work
+now lives in the Git repository (branch `macos`). `macos/build.sh` performs the
+"Reproduce" steps below from a clean checkout, `macos/make-app.sh` makes the
+bundle, `macos/third_party/` holds the tinyxml and readsif sources with the
+readsif patch, `macos/sample/` the test stack, and the source patches are
+ordinary commits on top of upstream master (see `git log master..macos`).
+The build must still happen in a path without spaces.
 
 ## Installing the app on another Mac (e.g. an M5 MacBook Pro)
 
