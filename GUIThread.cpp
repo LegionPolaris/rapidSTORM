@@ -87,7 +87,17 @@ void GUIThread::run_wx_gui_thread() {
     thread_collector = boost::thread(&GUIThread::wait_for_threads, this);
     boost::recursive_mutex::scoped_lock lock( mutex );
     while (!tasks.empty() || !active_threads.empty()) {
-        if (!tasks.empty()) {
+        if ( gui_has_exited ) {
+            /* wxEntry() must not run a second time: on macOS the second
+             * [NSApp run] never gets applicationDidFinishLaunching and so
+             * never returns, which leaves a windowless process behind
+             * after the user quit. Once the GUI has shut down, GUI work
+             * posted by threads that are still winding down has nowhere
+             * to go; drop it and wait for the threads to finish. */
+            while ( !tasks.empty() ) tasks.pop();
+            if ( !active_threads.empty() )
+                have_task.wait( lock );
+        } else if (!tasks.empty()) {
             wx_widgets_running = true;
             lock.unlock();
             int wx_argc = 1;
@@ -95,6 +105,7 @@ void GUIThread::run_wx_gui_thread() {
             wxEntry( wx_argc, wx_argv );
             lock.lock();
             wx_widgets_running = false;
+            gui_has_exited = true;
             have_task.notify_all();
         } else {
             have_task.wait( lock );
@@ -131,7 +142,8 @@ void GUIThread::perform_wx_tasks() {
 }
 
 GUIThread::GUIThread(char* prog_name) 
-: recursive(false), sequence_number(0), prog_name(prog_name), wx_widgets_running(false) {
+: recursive(false), sequence_number(0), prog_name(prog_name), wx_widgets_running(false),
+  gui_has_exited(false) {
 }
 
 }

@@ -94,6 +94,9 @@ void ProgressMeter::store_results_( bool success )
 {
     double save_increment = progress.increment();
     progress.increment = 0;
+    /* An indeterminate gauge keeps animating on macOS until it is told
+     * otherwise, so switch back before showing the final value. */
+    progress.indeterminate = false;
     progress.setValue(1); 
     progress.increment = save_increment;
 }

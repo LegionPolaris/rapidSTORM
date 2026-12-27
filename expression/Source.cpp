@@ -48,9 +48,13 @@ void Source::announceStormSize(const Announcement& a) {
         repeater = a.engine;
         my_announcement = a;
         simple_filters.set_visibility(a);
-        for ( boost::ptr_vector< source::LValue >::iterator i = expressions.begin(); i != expressions.end(); ++i ) 
-            if ( &*i != NULL )
-                i->announce(parser->get_variable_table(), *my_announcement);
+        /* The container holds null entries for unset expressions. Taking
+         * &*i on such an entry dereferences a null pointer, which is
+         * undefined behaviour; clang at -O2 folds the test away and calls
+         * announce() on null. Ask the container instead. */
+        for ( size_t n = 0; n < expressions.size(); ++n )
+            if ( ! expressions.is_null(n) )
+                expressions[n].announce(parser->get_variable_table(), *my_announcement);
     }
     Filter::announceStormSize(*my_announcement);
 }
@@ -61,9 +65,9 @@ void Source::receiveLocalizations(const EngineResult& er)
     EngineResult::iterator end = rv.end();
     {
         boost::lock_guard<boost::mutex> guard(mutex);
-        for ( boost::ptr_vector< source::LValue >::iterator i = expressions.begin(); i != expressions.end(); ++i )  {
-            if ( &*i ) {
-                end = i->evaluate( parser->get_variable_table(), *my_announcement, rv.begin(), end );
+        for ( size_t n = 0; n < expressions.size(); ++n ) {
+            if ( ! expressions.is_null(n) ) {
+                end = expressions[n].evaluate( parser->get_variable_table(), *my_announcement, rv.begin(), end );
             }
         }
     }

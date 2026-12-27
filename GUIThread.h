@@ -49,6 +49,7 @@ private:
     int sequence_number;
     char* const prog_name;
     bool wx_widgets_running;
+    bool gui_has_exited;
 
     void join_joinable_threads( boost::recursive_mutex::scoped_lock& );
     void wait_for_threads();

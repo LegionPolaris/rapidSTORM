@@ -4,6 +4,8 @@
 #include "simparm/wx_ui/RootNode.h"
 #include "simparm/wx_ui/ScrolledTabNode.h"
 #include "simparm/wx_ui/App.h"
+#include <algorithm>
+#include "GUIThread.h"
 #include "simparm/wx_ui/VisibilityControl.h"
 #include "simparm/wx_ui/lambda.h"
 #include <wx/notebook.h>
@@ -95,6 +97,9 @@ class RootFrame
     std::auto_ptr< dStorm::shell::JobMetaFactory > make_dstorm, make_alignment_fitter, make_replay_job;
     HelpResolver help;
     boost::shared_ptr< ScrolledTabNode > main_window;
+    /* Shared with the RootNode, which may outlive this frame. Nulled in
+     * the destructor so that late tasks can tell the frame is gone. */
+    boost::shared_ptr< RootFrame* > self_storage;
 
     enum EventID {
         UL_BEGINNER, UL_INTERMEDIATE, UL_EXPERT,
@@ -125,7 +130,11 @@ class RootFrame
         int response = dialog.ShowModal();
         if ( response == wxID_OK ) {
             wxString file = dialog.GetPath();
-            main_window->serialize_current_tab( std::string(file.utf8_str()) );
+            try {
+                main_window->serialize_current_tab( std::string(file.utf8_str()) );
+            } catch ( const std::exception& e ) {
+                wxMessageBox( wxString( e.what(), wxConvUTF8 ), _("Could not save job options"), wxOK | wxICON_ERROR, this );
+            }
         }
     }
 
@@ -170,11 +179,19 @@ public:
         s << PACKAGE_NAME << " " << PACKAGE_MAJOR_VERSION << "." << PACKAGE_MINOR_VERSION;
         return wxString( s.str().c_str(), wxConvUTF8 );
     }
-    RootFrame( boost::shared_ptr<Node> root_node, boost::shared_ptr< VisibilityControl > vc )
-        : wxFrame( NULL, wxID_ANY, get_title(), wxDefaultPosition, wxSize(800,1000) ),
+    /* The preferred 800x1000 window does not fit on a laptop screen, and
+     * the Run button at the bottom ends up below the screen edge. */
+    static wxSize initial_size() {
+        wxRect usable = wxGetClientDisplayRect();
+        return wxSize( std::min( 960, usable.GetWidth() ), std::min( 1000, usable.GetHeight() ) );
+    }
+    RootFrame( boost::shared_ptr<Node> root_node, boost::shared_ptr< VisibilityControl > vc,
+               boost::shared_ptr< RootFrame* > self_storage )
+        : wxFrame( NULL, wxID_ANY, get_title(), wxDefaultPosition, initial_size() ),
           root_node( root_node ), 
           ul_control( vc ),
-          column( new wxBoxSizer(wxVERTICAL) )
+          column( new wxBoxSizer(wxVERTICAL) ),
+          self_storage( self_storage )
     {
         wxMenuBar* menu = new wxMenuBar();
 
@@ -233,7 +250,6 @@ public:
         SetSizer(column);
     }
 
-    ~RootFrame() {}
 
     void add_window( wxWindow* window ) {
         column->Add( window, 1, wxEXPAND );
@@ -256,9 +272,20 @@ public:
             Destroy();
         } else {
             ev.Veto();
+            /* Closing the main window means leaving the program: without
+             * it there is no way to start another job. Running jobs are
+             * stopped first, since deleting their tabs while they still
+             * post updates to the widgets crashes; the application closes
+             * this window again once they are gone. The frame itself is
+             * destroyed by the RootNode once the job nodes have let go. */
+            if ( dStorm::GUIThread::get_singleton().count_jobs() > 0 ) {
+                wxGetApp().request_quit();
+                return;
+            }
             if ( main_window ) main_window->close_all_tabs();
             main_window.reset();
             root_node.reset();
+            wxGetApp().request_quit();
         }
     }
 
@@ -289,8 +316,12 @@ static void create_root_frame(
     boost::shared_ptr<VisibilityControl> vc,
     boost::shared_ptr<Window> root_window_view
 ) {
-    *frame_storage = new RootFrame(root_node, vc);
+    *frame_storage = new RootFrame(root_node, vc, frame_storage);
     *root_window_view = *frame_storage;
+}
+
+static void destroy_frame( boost::shared_ptr<RootFrame*> frame ) {
+    if ( *frame ) (*frame)->Destroy();
 }
 
 RootNode::RootNode( ) 
@@ -302,7 +333,7 @@ RootNode::RootNode( )
 }
 
 RootNode::~RootNode() {
-    run_in_GUI_thread( bl::bind( &RootFrame::Destroy, *bl::constant(my_frame) ) );
+    run_in_GUI_thread( boost::bind( &destroy_frame, my_frame ) );
     logfile.reset();
     if ( logfile_name ) {
         remove( *logfile_name );
@@ -339,7 +370,7 @@ static void register_main_window(
     boost::shared_ptr<RootFrame*> frame,
     boost::shared_ptr<Window> subwindow
 ) {
-    (*frame)->add_window( *subwindow );
+    if ( *frame ) (*frame)->add_window( *subwindow );
 }
 
 void RootNode::add_full_width_line( WindowSpecification& w ) {
@@ -359,9 +390,13 @@ Node::Relayout RootNode::get_relayout_function() {
     throw std::logic_error("Root node reached in relayout, not implemented here, expected scrolled window child");
 }
 
+static void attach_context_help_to_frame( boost::shared_ptr<RootFrame*> frame, boost::shared_ptr<Window> window, std::string context_help_id ) {
+    if ( *frame ) (*frame)->attach_context_help( *window, context_help_id );
+}
+
 void RootNode::attach_context_help( boost::shared_ptr<Window> window, std::string context_help_id ) {
     run_in_GUI_thread(
-        bl::bind( &RootFrame::attach_context_help, *bl::constant(my_frame), *bl::constant(window), context_help_id )
+        boost::bind( &attach_context_help_to_frame, my_frame, window, context_help_id )
     );
 }
 
