@@ -1,0 +1,8 @@
+# Reference result for the Lamin B1 acquisition (100,000 frames, two files joined in time),
+# as produced by the rapidSTORM 3.3.2 macOS arm64 build with lamin-b1-settings.txt.in
+# (Average spot finder, GUF fitter, fixed threshold 1000 ADC, two-kernel improvement 0.1).
+# The same run on this build is byte-identical: these numbers come from summarize.py.
+localizations 1735732
+last_frame 99997
+mean_amplitude 5578.019
+sha256_body 0902e9dec21cf69ff5ff5defff20e5460552a48d1e386bd4eac87255a8b33ee4

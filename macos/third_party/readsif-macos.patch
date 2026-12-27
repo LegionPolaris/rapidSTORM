@@ -1,0 +1,28 @@
+--- a/read_sif.c
++++ b/read_sif.c
+@@ -12,6 +12,11 @@
+ LICENSE:                GNU LPGL v3
+ **********************************************************************/
+ #define _FILE_OFFSET_BITS 64
++#if defined(__APPLE__) || defined(__FreeBSD__)
++/* No *64 file functions on these platforms; ftello/fseeko take a 64-bit off_t. */
++#define ftello64 ftello
++#define fseeko64 fseeko
++#endif
+ 
+ #include "config.h"
+ 
+--- a/read_sif.h
++++ b/read_sif.h
+@@ -14,6 +14,11 @@
+ #define READSIF_H
+ 
+ #define _FILE_OFFSET_BITS 64
++#if defined(__APPLE__) || defined(__FreeBSD__)
++/* These platforms have no off64_t: off_t is always 64 bits wide. */
++#include <sys/types.h>
++typedef off_t off64_t;
++#endif
+ #include <time.h>
+ #include <stdio.h>
+ #include <stdlib.h>

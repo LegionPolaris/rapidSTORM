@@ -1,0 +1,164 @@
+# rapidSTORM for macOS — Tier 3 prototype: a SwiftUI front end
+
+This is a new, native macOS front end for rapidSTORM 3.3.2. It contains no
+wxWidgets: the engine (the unchanged macOS build of `rapidstorm`) runs as a
+child process and the front end talks to it over rapidSTORM's own *simparm
+text protocol*, the same stream the original Java GUI used. The engine, its
+fitting code and its outputs are untouched, so results are identical (the
+sample stack gives 146 localisations in both front ends).
+
+## How it fits together
+
+```
+rapidSTORM.app                         (SwiftUI, ~2,000 lines of Swift)
+└── Contents/Helpers/rapidSTORM Engine.app   (the wx build, used headless)
+        rapidstorm --config dstorm-config.txt --SimparmControl
+                 ▲ stdin: commands            │ stdout: declarations
+                 │                            ▼
+   EngineProcess  ──lines──►  ProtocolParser  ──►  SimparmNode tree
+                                                     │ (@Observable)
+   SwiftUI views render the tree:  Set/Object → sections and disclosure groups,
+   IntegerEntry/FloatEntry/StringEntry → text fields (with units, matrices,
+   optional check box), BoolEntry → switch, ChoiceEntry → pop-up plus the
+   chosen option's own entries, FileEntry → field + Choose…, TriggerEntry →
+   button, ProgressEntry → progress bar.
+```
+
+The protocol, as the engine speaks it (see `ProtocolParser.swift`):
+
+* `attach` → the engine dumps its whole option tree as nested
+  `declare <Type>` … `name <n>` … `<attr> set <v>` … `end` blocks.
+* Later changes arrive as `in A in B in <attr> set <v>`, `… unset`,
+  `in A in B declare <Type>` … `end`, and `in A in B remove <n>`.
+* The front end sends `in A in B in value set <v>` to change an entry and
+  `in Car in Run in value set 1` to press Run. A job then appears as a new
+  top-level `dStormJob01` set with its own progress, count and output
+  settings, which the front end shows as a job page.
+* Dialogs arrive as `declare simparmMessage` blocks and are shown as alerts.
+* The engine echoes every change, so what you see is always the engine's
+  own state, never a local guess.
+
+Result images: the text-mode engine has no image window, so the front end
+asks the job's image output to store its current picture (`SaveImage`) once
+a second while the job runs and shows the PNG it writes; after the job
+finishes it shows the final image. The image view zooms (pinch, ⌘-scroll,
+the −/+/Fit/1:1 buttons, double-click toggles fit and 1:1) and pans (drag
+or scroll), with pixels kept sharp when magnified. "Open in Preview"
+opens the file.
+
+Live plot: the job page also plots localizations per frame while the job
+runs, read from the localizations file the "Localizations file" output
+writes (`Engine/LocalizationStream.swift` follows the file and counts the
+frame-number column). The engine writes that file in blocks, so the plot
+trails the count by a block; on the 100,000-frame sample it fills in over
+the ten seconds the job takes. A job without that output has no plot.
+
+## What works in this prototype
+
+* All three option pages (Input, Engine, Output) and the General page, at
+  all three user levels (menu **User Level**), with units, two-field
+  values, optional values, pop-ups that reveal the chosen option's settings,
+  tabs, nested groups and the output tree (add/remove output modules).
+* Choose… buttons use the native open/save panels. Files can also be
+  dropped on the window: a settings file is loaded as the job options, an
+  image stack (.tif/.tiff/.sif/.stk) becomes the input file of the first
+  channel. The same happens for files opened with the app from the
+  Finder or the Dock.
+* Job ▸ Close Job (Control-C) closes the job that is selected in the
+  sidebar or whose window is in front; a running job is stopped first.
+  Closing a job also closes its own window if it had one.
+* Run (⌘R, or the button in the bottom bar): the job page shows count,
+  state, time taken (wall time from the job's start until its progress
+  reaches 100 %), progress, the live per-frame plot and the result image;
+  Stop Computation / Close Job.
+* Changing the X, Y or Z resolution under "Select dimensions to bin" on
+  a finished job starts a **new job**: the finished job's own settings
+  (the `-settings.txt` it wrote, else the current options) with the new
+  resolution, writing under the basename with a tag such as `-x20nm`
+  appended so nothing of the first job is overwritten and the two can be
+  compared side by side. The finished job also re-bins its own picture
+  from the cached localizations, as the wx front end does. Other display
+  settings (colour scheme, intensity, …) only re-bin: the job page shows
+  "Rebuilding image…" until the engine has rewritten the result file and
+  the view reloads it.
+* Jobs side by side: the toolbar button on a job page (or the job's
+  context menu in the sidebar) opens that job in its own window; Job ▸
+  Compare Jobs Side by Side (⇧⌘J, also in the Window menu) opens every
+  job in a window and tiles them across the screen. Each window has the
+  same stats, plot, image and settings as the job page, and its own
+  Stop/Close button.
+* File ▸ New Localization Job (⌘N) resets to defaults; File ▸ Save
+  Settings… (⌘S) writes a settings file; File ▸ Load Settings… (⌘O) loads
+  one. A settings file also opens by dropping it on the app icon or the
+  window, with Finder's Open With, or with `open -a rapidSTORM.app
+  job-settings.txt` (as a document; passing the path with `--args` opens
+  no window). The main scene is a single `Window`, not a `WindowGroup`:
+  the group opened a second main window when the app was launched by
+  opening a file.
+
+### How settings are loaded
+
+A settings file is the job's option tree written as protocol lines
+(`in Input in … in value set X`), the same lines the engine's own
+`--config` loader feeds into a fresh job. The front end does the same
+over the protocol, in `Engine/SettingsImport.swift` and
+`EngineModel.loadSettings`:
+
+1. `reset` and `localization` give a fresh, bare job (no outputs), as the
+   wx GUI's "Load job options" does. Replaying into the current job would
+   add a second set of outputs instead.
+2. Every line is sent with `in Car` in front. Two kinds are adjusted: an
+   empty value for a choice (`FileType`, `ChooseTransmission`) is skipped,
+   because it would clear the auto-detected file type; and an output name
+   that is only a suffix (`.txt`, `-settings.txt`, which the wx GUI writes
+   when no basename was set yet) is sent empty, so the engine derives it
+   from the basename instead of taking it literally.
+3. `cmd N nop` closes the batch; the engine answers `ack N` once every line
+   before it has been processed, and the front end then reports how many
+   lines were applied and quotes any the engine refused.
+
+The engine is therefore started with `--SimparmControl` alone, and the
+default job (at start-up and for ⌘N) is `dstorm-config.txt` loaded the same
+way. Loading the settings saved next to a 100,000-frame two-channel job
+and running it gives a localisations file byte-identical to the one the
+original run wrote.
+* Quitting the app quits the engine (it is sent `quit` and given three
+  seconds before being terminated).
+
+## Known gaps (the engine side would need small additions)
+
+* **Closing one job**: the protocol only has `terminate_jobs` (all jobs).
+  Close Job tells the job to stop and drops it from the sidebar; the engine
+  keeps its finished object until it exits.
+* **Live image updates** are polled (SaveImage once a second) rather than
+  pushed; pushing the pixel buffer over a pipe is a bigger engine change.
+* **Time taken** is measured by the front end (the engine reports no
+  timing), so it is wall time including the engine's start-up of the job.
+* The alignment-fitter and replay-job configurations exist in the protocol
+  (`alignment_fitter`, `replay_job`) but have no menu items yet.
+* No Liquid Glass materials: the app uses the standard macOS 14/15 look
+  (inset grouped forms, sidebar, toolbar). On macOS 26 the same SwiftUI
+  controls pick up the new styling automatically; glass effects can be
+  added behind `#available(macOS 26)` once the app is built with Xcode 26.
+* Not notarised: it is ad-hoc signed like the other builds. Right-click ▸
+  Open the first time.
+
+## Building it
+
+Requires Xcode 26 (Swift 6.2) on an Apple-silicon Mac, plus the engine
+bundle from the Tier 1 package:
+
+    cd tier3 && ./make-swift-app.sh /path/to/tier1/rapidSTORM.app .
+
+`swift build` compiles the package in `RapidSTORM/`; the script then copies
+the engine app into `Contents/Helpers/` and ad-hoc signs everything. For
+development without bundling, set `RAPIDSTORM_ENGINE_APP` to an engine
+`.app` and run the built binary directly.
+
+## Contents of this package
+
+* `rapidSTORM.app` — the SwiftUI front end with the engine inside
+* `RapidSTORM/` — Swift package sources
+* `make-swift-app.sh` — the bundling script
+* `TIER3-NOTES.md` — this file
+* `SHA256SUMS`

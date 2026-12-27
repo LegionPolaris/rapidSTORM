@@ -13,3 +13,8 @@ m4/*.m4
 Makefile.in
 missing
 test-driver
+
+# macOS port: keep the vendored wx macro, ignore build products
+!m4/wxwin.m4
+build/
+README

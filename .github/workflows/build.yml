@@ -1,0 +1,49 @@
+name: Build
+
+on:
+  push:
+    branches: [macos]
+    tags: ['mac-v*']
+  pull_request:
+    branches: [macos]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build engine and apps (arm64)
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags and commit count for the version
+
+      - name: Homebrew packages
+        run: macos/build.sh deps
+
+      - name: Third-party libraries and engine
+        run: CHECK=1 macos/build.sh third_party engine
+
+      - name: Apps and packages
+        run: macos/build.sh tier1 tier3 package
+
+      - name: Synthetic sample through the Tier 1 bundle
+        run: macos/sample/run-sample.sh "$PWD/build/out/rapidSTORM.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rapidSTORM-macos-arm64
+          path: build/dist/*
+          if-no-files-found: error
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/mac-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/dist/* \
+            --title "rapidSTORM for macOS $GITHUB_REF_NAME" \
+            --notes-file macos/docs/TESTING.md --generate-notes
