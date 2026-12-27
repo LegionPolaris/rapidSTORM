@@ -109,7 +109,7 @@ struct EngineLocation {
             // The engine starts with a bare job; the GUI's "Default" job is
             // the default settings file replayed into it, as the wx GUI does.
             if let defaults = self.defaultConfig { self.loadSettings(from: defaults, announce: false) }
-            if self.hasUserDefaults { self.loadSettings(from: EngineModel.userDefaultsURL, announce: false) }
+            if let userDefaults = self.userDefaultsIfPresent() { self.loadSettings(from: userDefaults, announce: false) }
             for url in self.pendingSettingsFiles { self.open(url) }
             self.pendingSettingsFiles.removeAll()
         }
@@ -283,6 +283,8 @@ struct EngineLocation {
     func exportImage(of job: SimparmNode, to url: URL) throws {
         guard let source = jobImages[job.name]?.path else { throw CocoaError(.fileNoSuchFile) }
         let fm = FileManager.default
+        // Exporting onto the engine's own file would delete it before the copy.
+        guard url.standardizedFileURL.path != URL(fileURLWithPath: source).standardizedFileURL.path else { return }
         if url.pathExtension.lowercased() == "png" {
             if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
             try fm.copyItem(atPath: source, toPath: url.path)
@@ -305,19 +307,39 @@ struct EngineLocation {
         return base.appendingPathComponent("rapidSTORM/default-settings.txt")
     }()
 
-    var hasUserDefaults: Bool { FileManager.default.fileExists(atPath: EngineModel.userDefaultsURL.path) }
+    /// Observable, so the File menu's items enable and disable with it.
+    private(set) var hasUserDefaults = FileManager.default.fileExists(atPath: EngineModel.userDefaultsURL.path)
+
+    /// The file may have been removed by hand since the app started.
+    private func userDefaultsIfPresent() -> URL? {
+        hasUserDefaults = FileManager.default.fileExists(atPath: EngineModel.userDefaultsURL.path)
+        return hasUserDefaults ? EngineModel.userDefaultsURL : nil
+    }
 
     func saveAsDefaults() {
         let url = EngineModel.userDefaultsURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         send("serialize \(url.path)")
-        alerts.append(SimparmMessage(title: "Default options saved",
-                                     message: "New jobs start from the current options. Use File ▸ Clear Default Options to return to rapidSTORM's own defaults.",
-                                     severity: "Notice"))
+        afterAck { [weak self] in
+            guard let self else { return }
+            // Defaults are about how to process, not which file: drop the input
+            // file and output name so a new job does not start on the old data.
+            if let text = try? String(contentsOf: url, encoding: .utf8) {
+                let kept = text.split(separator: "\n", omittingEmptySubsequences: false).filter {
+                    !$0.contains(" in InputFile in value set ") && !$0.contains(" in Basename in value set ")
+                }
+                try? kept.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            }
+            self.hasUserDefaults = FileManager.default.fileExists(atPath: url.path)
+            self.alerts.append(SimparmMessage(title: "Default options saved",
+                                              message: "New jobs start from the current options (without the input file and output name). Use File ▸ Clear Default Options to return to rapidSTORM's own defaults.",
+                                              severity: "Notice"))
+        }
     }
 
     func clearDefaults() {
         try? FileManager.default.removeItem(at: EngineModel.userDefaultsURL)
+        hasUserDefaults = false
     }
 
     /// Open a file the user handed to the app: a settings file is loaded,
@@ -388,7 +410,7 @@ struct EngineLocation {
 
     func newJob() {
         if let defaultConfig { loadSettings(from: defaultConfig, announce: false) }
-        if hasUserDefaults { loadSettings(from: EngineModel.userDefaultsURL, announce: false) }
+        if let userDefaults = userDefaultsIfPresent() { loadSettings(from: userDefaults, announce: false) }
     }
 
     func saveSettings(to url: URL) {
@@ -400,6 +422,14 @@ struct EngineLocation {
     private var importCounter = 0
     private struct PendingImport { let url: URL; let sent: Int; let logMark: Int; let announce: Bool; let then: (() -> Void)? }
     private var pendingImports: [Int: PendingImport] = [:]
+    private var pendingAcks: [Int: () -> Void] = [:]
+
+    /// Run `then` once the engine has processed everything sent so far.
+    func afterAck(_ then: @escaping () -> Void) {
+        importCounter += 1
+        pendingAcks[importCounter] = then
+        send("cmd \(importCounter) nop")
+    }
 
     /// Load a settings file written by any rapidSTORM front end (File ▸ Save
     /// Settings here, "Save job options" in the wx GUI, or the `-settings.txt`
@@ -423,6 +453,7 @@ struct EngineLocation {
     }
 
     private func finishImport(_ n: Int) {
+        if let then = pendingAcks.removeValue(forKey: n) { then(); return }
         guard let job = pendingImports.removeValue(forKey: n) else { return }
         let refused = log[min(job.logMark, log.count)...].filter { $0.hasPrefix("Could not perform action") }
         append(log: "settings from \(job.url.lastPathComponent): \(job.sent - refused.count) applied, \(refused.count) refused")

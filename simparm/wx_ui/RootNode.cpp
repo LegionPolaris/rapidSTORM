@@ -166,6 +166,22 @@ class RootFrame
             if ( file.empty() ) throw std::runtime_error( "No home directory to keep the defaults in." );
             boost::filesystem::create_directories( file.parent_path() );
             main_window->serialize_current_tab( file.string() );
+            /* Defaults are about how to process, not which file: drop the
+             * input file and output name so a new tab does not start on the
+             * old data. */
+            std::vector<std::string> kept;
+            {
+                boost::filesystem::ifstream in( file );
+                std::string line;
+                while ( std::getline( in, line ) )
+                    if ( line.find( " in InputFile in value set " ) == std::string::npos &&
+                         line.find( " in Basename in value set " ) == std::string::npos )
+                        kept.push_back( line );
+            }
+            boost::filesystem::ofstream out( file );
+            for ( std::vector<std::string>::const_iterator i = kept.begin(); i != kept.end(); ++i )
+                out << *i << "\n";
+            out.close();
             wxMessageBox( _("New job option tabs, including the one shown at start, now begin with these options."),
                           _("Default options saved"), wxOK | wxICON_INFORMATION, this );
         } catch ( const std::exception& e ) {

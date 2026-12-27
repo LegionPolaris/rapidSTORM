@@ -44,6 +44,7 @@ struct ContentView: View {
             set: { shown in if !shown { model.jobToRename = nil } }
         )) {
             TextField("Name", text: $renameDraft)
+                .onAppear { if let name = model.jobToRename, let job = model.root.child(name) { renameDraft = model.title(of: job) } }
             Button("Rename") {
                 if let name = model.jobToRename, let job = model.root.child(name) { model.rename(job, to: renameDraft) }
                 model.jobToRename = nil

@@ -76,7 +76,7 @@ struct ZoomableImageCanvas: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let canvas = ImageCanvas()
-        let sv = NSScrollView()
+        let sv = FittingScrollView()
         sv.contentView = CenteringClipView()   // the picture sits in the middle until it is zoomed past the frame
         sv.documentView = canvas
         sv.hasHorizontalScroller = true
@@ -98,8 +98,7 @@ struct ZoomableImageCanvas: NSViewRepresentable {
         let changedSize = canvas.setImage(image)
         if context.coordinator.needsInitialFit || changedSize {
             context.coordinator.needsInitialFit = false
-            // The scroll view has no size until it is laid out; fit on the next pass.
-            DispatchQueue.main.async { sv.magnify(toFit: canvas.bounds) }
+            (sv as? FittingScrollView)?.fitWhenLaidOut()
         }
     }
 
@@ -126,6 +125,26 @@ struct ZoomableImageCanvas: NSViewRepresentable {
         }
 
         deinit { tokens.forEach { NotificationCenter.default.removeObserver($0) } }
+    }
+}
+
+/// A scroll view that fits its document once it has a real size: before the
+/// first layout pass the frame is empty, and a fit then ends at the minimum
+/// magnification with the picture as a sliver.
+final class FittingScrollView: NSScrollView {
+    private var pendingFit = false
+
+    func fitWhenLaidOut() {
+        pendingFit = true
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard pendingFit, let doc = documentView, contentView.bounds.width > 1, contentView.bounds.height > 1,
+              doc.bounds.width > 0, doc.bounds.height > 0 else { return }
+        pendingFit = false
+        magnify(toFit: doc.bounds)
     }
 }
 

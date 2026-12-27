@@ -107,7 +107,7 @@ struct JobPage: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png, .tiff]
         panel.canSelectHiddenExtension = true
-        panel.nameFieldStringValue = ((source as NSString).lastPathComponent as NSString).deletingPathExtension + ".png"
+        panel.nameFieldStringValue = ((source as NSString).lastPathComponent as NSString).deletingPathExtension + "-export.png"
         panel.directoryURL = URL(fileURLWithPath: source).deletingLastPathComponent()
         panel.message = "Choose a name ending in .png (the engine's own file) or .tif."
         guard panel.runModal() == .OK, let url = panel.url else { return }
