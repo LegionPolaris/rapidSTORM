@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Headless batch localization with the rapidSTORM engine.
 
-    rapidstorm-batch [-j N] [-o OUTDIR] SETTINGS.txt STACK.tif [STACK2.tif ...]
+    rapidstorm-batch [-j N] [-c CPUS] [-o OUTDIR] SETTINGS.txt STACK.tif [STACK2.tif ...]
     rapidstorm-batch -r [-o OUTDIR] SETTINGS.txt JOB.txt [JOB2.txt ...]   (reprocess localizations)
 
 SETTINGS.txt is a settings file saved by either rapidSTORM front end (a
@@ -33,13 +33,19 @@ def output_stem(stack, outdir):
     return os.path.join(outdir or os.path.dirname(stack), name)
 
 
-def plan_lines(settings_path, stack, outdir):
+def plan_lines(settings_path, stack, outdir, cpus=None):
     stem = output_stem(stack, outdir)
     lines = []
     for raw in open(settings_path, encoding="utf-8"):
         line = raw.rstrip("\n").strip()
         if not line.startswith("in "):
             continue
+        if line.startswith("in CPUNumber in value set "):
+            # Saved with the core count of the machine the settings came from;
+            # the engine's own default is all cores of this one.
+            if cpus is None:
+                continue
+            line = "in CPUNumber in value set %d" % cpus
         if " in InputFile in value set " in line:
             line = line.split(" in value set ")[0] + " in value set " + stack
         elif " in Basename in value set " in line:
@@ -56,12 +62,14 @@ def plan_lines(settings_path, stack, outdir):
         lines.append(chan + " in InputFile in value set " + stack)
     if not any(" in Basename in value set " in l for l in lines):
         lines.append("in Car in Input in OutputBasename in Basename in value set " + stem)
+    if cpus is not None and not any(l.startswith("in Car in CPUNumber in value set ") for l in lines):
+        lines.append("in Car in CPUNumber in value set %d" % cpus)
     return lines
 
 
-def run_one(engine, settings_path, stack, outdir, timeout, replay=False):
-    """Returns (stack, ok, detail)."""
-    lines = plan_lines(settings_path, stack, outdir)
+def run_one(engine, settings_path, stack, outdir, timeout, replay=False, cpus=None):
+    """Returns (stack, ok, detail, seconds the engine took from Run to done)."""
+    lines = plan_lines(settings_path, stack, outdir, cpus)
     if replay:
         # A replay job reads a localizations file (file type STM) instead of fitting a stack.
         lines = [l for l in lines if " in FileType in value set " not in l
@@ -97,29 +105,59 @@ def run_one(engine, settings_path, stack, outdir, timeout, replay=False):
             out.append(l)
         return out
 
-    send("attach"); drain(2)
-    send("reset"); send("replay_job" if replay else "localization"); drain(1)
+    counter = [0]
+
+    def sync(seconds=30):
+        """Everything sent so far has been handled once the engine acknowledges a no-op after it."""
+        counter[0] += 1
+        send("cmd %d nop" % counter[0])
+        out = []
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                l = q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if l is None:
+                break
+            if l == "ack %d" % counter[0]:
+                break
+            out.append(l)
+        return out
+
+    send("attach"); sync()
+    send("reset"); send("replay_job" if replay else "localization"); sync()
+    # The file type is auto-detected when the input file changes, and lines that
+    # follow it in a saved file clear that choice again (sending the same path
+    # twice detects nothing): set the input after everything else, then the
+    # saved file type on top of it.
     for l in lines:
-        send(l)
-    out = drain(3)
-    # The file type is auto-detected when the input file is set; the saved choice is sent again after it.
+        if " in InputFile in value set " not in l:
+            send(l)
+    out = sync()
+    for l in lines:
+        if " in InputFile in value set " in l:
+            send(l)
+    out += sync()
     for l in lines:
         if " in FileType in value set " in l:
             send(l)
-    drain(1)
+    out += sync()
     # A refused line is reported once with the node in quotes, then once per leftover token.
     refused = [l for l in out if l.startswith("Could not perform action")
                and not (l.startswith("Could not perform action: Unknown node ") and "'" not in l)
                and not l.startswith("Could not perform action: Unrecognized command")]
     send("in Car in Run in value set 1")
     start = time.time()
+    job_seconds = None
     done = False
     error = None
     msg = {}
     while time.time() - start < timeout:
         for l in drain(1):
-            if "Progress in value set 1" in l:
+            if "Progress in value set 1" in l and not done:
                 done = True
+                job_seconds = time.time() - start
             # Messages arrive as blocks: declare simparmMessage / title set / message set / severity set / end
             if l == "declare simparmMessage":
                 msg = {}
@@ -132,17 +170,17 @@ def run_one(engine, settings_path, stack, outdir, timeout, replay=False):
                 print("   | " + l, file=sys.stderr)
         if done or error:
             break
-    time.sleep(1)
+    sync(10)   # let the outputs finish writing
     send("terminate_jobs"); send("quit")
     try:
         p.wait(timeout=20)
     except Exception:
         p.kill()
     if error:
-        return stack, False, error
+        return stack, False, error, job_seconds
     if not done:
-        return stack, False, "timed out after %d s" % timeout
-    return stack, True, "%d settings line(s) refused" % len(refused) if refused else "ok"
+        return stack, False, "timed out after %d s" % timeout, job_seconds
+    return stack, True, ("%d settings line(s) refused" % len(refused) if refused else "ok"), job_seconds
 
 
 def main():
@@ -150,6 +188,8 @@ def main():
     ap.add_argument("-j", "--jobs", type=int, default=2, help="jobs at a time (default 2)")
     ap.add_argument("-o", "--outdir", help="write outputs here instead of next to each stack")
     ap.add_argument("-t", "--timeout", type=int, default=24 * 3600, help="seconds per job")
+    ap.add_argument("-c", "--cpus", type=int,
+                    help="threads per job (default: all cores of this machine; the saved CPUNumber is ignored)")
     ap.add_argument("-r", "--replay", action="store_true",
                     help="the inputs are localization files (.txt written by rapidSTORM): run the outputs again without fitting")
     ap.add_argument("settings")
@@ -173,7 +213,7 @@ def main():
                     return
                 stack = pending.pop(0)
             t0 = time.time()
-            r = run_one(engine, os.path.abspath(args.settings), stack, args.outdir and os.path.abspath(args.outdir), args.timeout, args.replay)
+            r = run_one(engine, os.path.abspath(args.settings), stack, args.outdir and os.path.abspath(args.outdir), args.timeout, args.replay, args.cpus)
             with lock:
                 results.append(r)
                 print("%s  %s  (%.0f s)  %s" % ("done " if r[1] else "FAILED", os.path.basename(stack), time.time() - t0, r[2]), flush=True)

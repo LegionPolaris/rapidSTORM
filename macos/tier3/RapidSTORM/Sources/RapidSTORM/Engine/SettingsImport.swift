@@ -24,6 +24,9 @@ enum SettingsImport {
             let line = raw.trimmingCharacters(in: .whitespaces)
             guard line.hasPrefix("in ") else { continue }
             guard let (path, command, value) = split(line) else { plan.skipped.append(line); continue }
+            // The thread count was saved on the machine the settings came from;
+            // the engine's own default is every core of this one.
+            if path == ["CPUNumber", "value"] { plan.skipped.append(line); continue }
             let isEmptySet = command == "set" && value.isEmpty
             let leaf = path.last ?? ""
             let node = resolve(["Car"] + path.dropLast(), in: root)   // path ends with the attribute name

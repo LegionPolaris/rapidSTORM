@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Time the rapidSTORM engine on a stack with a settings file.
+
+    rapidstorm-bench [--frames N] [--cpus N] [--repeat N] [--label TEXT]
+                     [--json RESULTS.jsonl] [-o OUTDIR] [--engine PATH]
+                     SETTINGS.txt STACK.tif
+
+Each repeat runs one headless localization job through the engine's simparm
+protocol (the same path the apps and rapidstorm-batch use) and records wall
+time, CPU time, peak memory and the number of localizations written.  Every
+InputFile line of the settings is pointed at STACK, so a multi-channel settings
+file reads the same stack on each channel.  --frames limits every channel to
+its first N frames (ROIFilter LastImage), --cpus overrides CPUNumber.
+
+Results print as a table and, with --json, append one JSON object per run so
+builds can be compared later:
+
+    rapidstorm-bench --frames 5000 --repeat 3 --label baseline \\
+        --json bench.jsonl lamin-settings.txt lamin.ome.tif
+"""
+
+import argparse
+import importlib.util
+import json
+import os
+import platform
+import resource
+import sys
+import tempfile
+import time
+
+
+def load_batch_module(path):
+    spec = importlib.util.spec_from_loader("rapidstorm_batch", loader=None, origin=path)
+    module = importlib.util.module_from_spec(spec)
+    with open(path) as f:
+        code = compile(f.read(), path, "exec")
+    exec(code, module.__dict__)
+    return module
+
+
+def bench_settings(settings_path, stack, frames, cpus):
+    """A copy of the settings with every channel on STACK, the frame limit and the CPU count applied."""
+    out = []
+    with open(settings_path) as f:
+        for raw in f:
+            line = raw.rstrip("\n")
+            if " in InputFile in value set " in line:
+                head = line.split(" in value set ")[0]
+                line = head + " in value set " + stack
+            elif " in ROIFilter in FirstImage in value " in line and frames:
+                head = line.split(" in value ")[0]
+                line = head + " in value set 0"
+            elif " in ROIFilter in LastImage in value " in line and frames:
+                head = line.split(" in value ")[0]
+                line = head + " in value set %d" % (frames - 1)
+            elif line.startswith("in CPUNumber in value set ") and cpus:
+                line = "in CPUNumber in value set %d" % cpus
+            out.append(line)
+    if cpus and not any(l.startswith("in CPUNumber in value set ") for l in out):
+        out.append("in CPUNumber in value set %d" % cpus)
+    return "\n".join(out) + "\n"
+
+
+def engine_version(engine):
+    """The version of the bundle the launcher sits in, if it sits in one."""
+    path = os.path.abspath(engine)
+    while path and path != "/":
+        if path.endswith(".app"):
+            try:
+                import plistlib
+                with open(os.path.join(path, "Contents", "Info.plist"), "rb") as f:
+                    info = plistlib.load(f)
+                return "%s build %s" % (info.get("CFBundleShortVersionString", "?"), info.get("CFBundleVersion", "?"))
+            except Exception:
+                return "?"
+        path = os.path.dirname(path)
+    return "?"
+
+
+def count_rows(path):
+    try:
+        with open(path, "rb") as f:
+            return sum(1 for l in f if l and not l.startswith(b"#"))
+    except OSError:
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--frames", type=int, help="only the first N frames of each channel")
+    ap.add_argument("--cpus", type=int, help="override CPUNumber")
+    ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--label", default="", help="free text stored with the result, e.g. the build")
+    ap.add_argument("--json", help="append one JSON line per run here")
+    ap.add_argument("-o", "--outdir", help="write outputs here (default: a temporary folder)")
+    ap.add_argument("--engine", default=os.environ.get("RAPIDSTORM_ENGINE"),
+                    help="engine launcher (default: $RAPIDSTORM_ENGINE, else rapidstorm beside rapidstorm-batch)")
+    ap.add_argument("--batch", help="path to rapidstorm-batch (default: next to this script, or beside the engine)")
+    ap.add_argument("-t", "--timeout", type=int, default=6 * 3600, help="seconds per run")
+    ap.add_argument("settings")
+    ap.add_argument("stack")
+    args = ap.parse_args()
+    args.stack = os.path.abspath(args.stack)   # the engine does not run in this folder
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    batch = args.batch
+    for candidate in [batch, os.path.join(here, "rapidstorm-batch"), os.path.join(here, "..", "rapidstorm-batch"),
+                      args.engine and os.path.join(os.path.dirname(args.engine), "rapidstorm-batch")]:
+        if candidate and os.path.exists(candidate):
+            batch = candidate
+            break
+    if not batch:
+        sys.exit("rapidstorm-batch not found; pass --batch")
+    rb = load_batch_module(batch)
+    engine = args.engine or os.path.join(os.path.dirname(batch), "rapidstorm")
+    if not os.path.exists(engine):
+        sys.exit("engine launcher not found: %s (pass --engine)" % engine)
+
+    outdir = args.outdir or tempfile.mkdtemp(prefix="rapidstorm-bench-")
+    os.makedirs(outdir, exist_ok=True)
+    settings_text = bench_settings(args.settings, os.path.abspath(args.stack), args.frames, args.cpus)
+    settings_path = os.path.join(outdir, "bench-settings.txt")
+    with open(settings_path, "w") as f:
+        f.write(settings_text)
+
+    # The saved CPUNumber is kept (the harness compares like with like); --cpus overrides it.
+    saved = [l for l in settings_text.splitlines() if l.startswith("in CPUNumber in value set ")]
+    cpus = args.cpus or (int(saved[-1].rsplit(" ", 1)[1]) if saved else None)
+    version = engine_version(engine)
+    print("engine   %s (%s)" % (engine, version))
+    print("stack    %s" % args.stack)
+    print("frames   %s   cpus %s   repeat %d   label %s" % (args.frames or "all", cpus or "engine default", args.repeat, args.label or "-"))
+    print()
+    print("%-4s %8s %8s %8s %8s %8s %12s %8s" % ("run", "job s", "wall s", "user s", "sys s", "peak MB", "localisations", "loc/s"))
+    results = []
+    for i in range(args.repeat):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        t0 = time.monotonic()
+        stack_name, ok, detail, job_s = rb.run_one(engine, settings_path, args.stack, outdir, args.timeout, cpus=cpus)
+        wall = time.monotonic() - t0
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        user = after.ru_utime - before.ru_utime
+        system = after.ru_stime - before.ru_stime
+        peak_mb = after.ru_maxrss / (1024.0 * 1024.0)   # macOS reports bytes
+        table = rb.output_stem(args.stack, outdir) + ".txt"
+        rows = count_rows(table) if ok else None
+        rec = {
+            "label": args.label, "engine": engine, "version": version, "stack": os.path.abspath(args.stack),
+            "frames": args.frames, "cpus": cpus, "run": i + 1, "ok": ok, "detail": detail if not ok else "",
+            "job_s": round(job_s, 2) if job_s else None, "wall_s": round(wall, 2), "user_s": round(user, 2), "sys_s": round(system, 2),
+            "peak_mb": round(peak_mb, 1), "localizations": rows,
+            "machine": platform.machine(), "os": platform.mac_ver()[0] or platform.platform(),
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        }
+        results.append(rec)
+        print("%-4d %8s %8.1f %8.1f %8.1f %8.0f %12s %8s" % (
+            i + 1, ("%.1f" % job_s) if job_s else "-", wall, user, system, peak_mb, rows if rows is not None else "-",
+            ("%.0f" % (rows / job_s)) if rows and job_s else ("FAILED" if not ok else "-")))
+        if not ok:
+            print("     " + detail)
+        if args.json:
+            with open(args.json, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+    good = [r for r in results if r["ok"]]
+    if len(good) > 1:
+        jobs = sorted(r["job_s"] for r in good if r["job_s"])
+        if jobs:
+            print()
+            print("median job time %.1f s  (min %.1f, max %.1f) over %d runs" % (jobs[len(jobs) // 2], jobs[0], jobs[-1], len(jobs)))
+    print("outputs in %s" % outdir)
+    return 0 if all(r["ok"] for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

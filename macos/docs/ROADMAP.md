@@ -67,7 +67,7 @@ S = up to a day, M = a few days, L = a week or more.
 
 | Wishlist item | Engine | Tier 1 (wx) | Tier 3 (Swift) | Notes |
 |---|---|---|---|---|
-| Faster localisations / renders | M–L | | | Benchmark harness first (Lamin stack, 99,998 frames). Candidates: thread count vs performance cores, Eigen with Accelerate, 16-bit PNG write path, re-bin of large tables. |
+| Faster localisations / renders | M–L | | done | `macos/bench/rapidstorm-bench` + `profile.sh`; numbers in BENCHMARK.md. Engine is compute-bound and scales with threads: saved CPUNumber dropped on load (all cores), -O3/LTO no gain; the testers' two-channel settings join a second stack (twice the frames). |
 | Icon (test image with microscope) | | S | S | One `.icns` shared by both apps. |
 | Fix render flickering | | S–M | S | T3: reload only when the result file is complete (size stable / written then renamed), double-buffer the canvas. T1: wx image window redraw. |
 | ROI box on render + zoom to ROI | | L | done | T3 shipped after mac-v0.2.0: drag to draw, "Zoom to ROI", kept per job; "Re-run on ROI" filters the localizations to the box as a new job. |
@@ -100,6 +100,6 @@ S = up to a day, M = a few days, L = a week or more.
 
 **M3, workflow** (done, mac-v0.4.0). Batch mode and headless script; open old jobs and reprocess localisation lists; naming menu; MIP output; multi-channel overlay.
 
-**M4, performance.** Benchmark harness, profile with Instruments, apply the wins, publish before/after numbers.
+**M4, performance** (done, mac-v0.5.0). Benchmark harness and sampler profile; thread-count default fixed; compiler-flag variants measured (no gain); the two-channel settings explained; same-file warning. See BENCHMARK.md.
 
 **Continuous.** Tester feedback through Issues; notarization and Sparkle as soon as a Developer ID exists; engine fixes offered upstream.

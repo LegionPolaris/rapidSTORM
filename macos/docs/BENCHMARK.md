@@ -1,0 +1,99 @@
+# Benchmarks (M4)
+
+How fast the macOS engine localises, how to measure it yourself, and what
+the M4 pass changed.
+
+## The harness
+
+`macos/bench/rapidstorm-bench` runs one headless localization job through
+the same simparm protocol the apps use (via `rapidstorm-batch`) and records
+the engine's own job time (from *Run* to *Progress 1*), process wall time,
+CPU time, peak memory and the number of localizations written:
+
+    macos/bench/rapidstorm-bench --repeat 3 --label "my build" \
+        --json bench.jsonl lamin-settings.txt lamin.ome.tif
+
+* `--frames N` limits every channel to its first N frames (quick runs).
+* `--cpus N` overrides the saved thread count; without it the saved value is
+  kept so builds compare like with like.
+* `--engine` names the launcher (`rapidSTORM.app/Contents/MacOS/rapidstorm`
+  of the classic app, or `…/Contents/Helpers/rapidSTORM Engine.app/Contents/MacOS/rapidstorm`
+  in the SwiftUI app); default `$RAPIDSTORM_ENGINE`.
+* `--json` appends one line per run; the table at the bottom of this file is
+  built from those.
+
+`macos/bench/profile.sh BENCH-SETTINGS.txt STACK.tif [SECONDS] [OUTDIR]`
+starts the same job and samples the engine with `sample`, printing the
+heaviest leaf frames (`WAIT=3` shortens the start-up wait for short jobs).
+
+## Workload
+
+The testers' Lamin B1 stack: 50,000 frames of 128×128 16-bit pixels
+(1.8 GB OME-TIFF), with the settings file saved beside it. Those settings
+have two input channels, the stack and a second file beside it, joined one
+after the other, so each run decodes 100,000 frames and fits about 1.76
+million spots. Machine: Apple M4 Pro (10 performance + 4
+efficiency cores), 24 GB, macOS 27.3. Engine 0.2.0.2 build 1406, Homebrew
+Boost 1.92 / Eigen 3.4 / GSL 2.9 / libtiff 4.7.
+
+## Where the time goes
+
+Sampling a full run (6 s of a 10 s job, 10 worker threads):
+
+* The worker threads spend under 1 % of their samples waiting on locks or
+  reading the file: the TIFF decode and the per-frame fit stay in the
+  workers, and the result queue to the output thread never fills. The
+  engine is compute-bound and scales with threads.
+* Of the compute, roughly two thirds is the Gaussian fit (`nonlinfit`
+  evaluation, Eigen matrix products, LDLT solves, `gaussian_psf`), the rest
+  the spot finder (`CandidateTree::fill`, `smoothByAverage`), the fit-window
+  cutter and allocation.
+* The other threads (GUI thread, simparm image window, output) are idle
+  most of the time.
+
+## Numbers
+
+Median engine job time over 3 runs, full stack, 1,763,928 localizations in
+every run (the outputs are identical across builds and thread counts).
+
+| build | threads | job time | localizations/s |
+|---|---|---|---|
+| baseline, `-O2` | 10 (saved in the settings) | 10.2 s | 173 k |
+| baseline, `-O2` | 12 | 10.0 s | 176 k |
+| baseline, `-O2` | 14 (all cores) | 9.2 s | 192 k |
+| `-O3` | 10 | 11.0 s | 160 k |
+| `-O2 -flto=thin -fno-math-errno` | 10 | 10.2 s | 174 k |
+| baseline, `-O2`, first channel only (50,000 frames) | 10 | 6.1 s | 144 k (881,964 spots) |
+
+For scale: the first 5,000 frames (178,474 localizations) take about 2.5 s.
+
+## What changed in M4
+
+* **Thread count.** The engine defaults `CPUNumber` to the number of online
+  cores, but a settings file carries the count of the machine it was saved
+  on (the testers' file says 10). The SwiftUI app and `rapidstorm-batch`
+  now drop that line when loading settings, so a job uses every core of the
+  machine it runs on; `rapidstorm-batch -c N` and the Expert option
+  *Number of CPUs to use* still pin it.
+* **Compiler flags.** `-O3` and thin LTO measured the same as `-O2` within
+  noise (the hot code is header-only Eigen and `nonlinfit` templates, already
+  inlined, and clang targets `apple-m1` by default), so the build keeps
+  `-O2 -g0 -DNDEBUG`.
+* **The settings join two stacks.** The testers' settings file has two
+  input channels: the stack and a second file beside it named as a copy.
+  The engine appends the second channel's frames after the first (frame
+  numbers 50,000–99,997 in the table), so the job decodes and fits 100,000
+  frames and writes 1,763,928 localizations; the first channel alone takes
+  6.1 s for 881,964. The fits of the two halves differ slightly, so the files
+  are not byte-identical copies; whether both belong in one job is for the
+  person who saved the settings to decide (Input options ▸ Number of input
+  channels). The SwiftUI app now warns before *Run* when two channels name
+  the same file.
+
+## Not changed (and why)
+
+* **Eigen on Accelerate.** The fit solves 14×4 and 8×2 systems; BLAS calls
+  would cost more than they save at that size.
+* **Spot finder and allocation** (about a third of the compute, 4 % in
+  malloc/free) would need changes to the engine's per-frame pipeline; left
+  for a later milestone with the harness in place to measure them.

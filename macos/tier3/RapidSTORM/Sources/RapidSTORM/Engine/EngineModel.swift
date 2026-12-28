@@ -531,6 +531,13 @@ struct EngineLocation {
 
     func run() {
         applyNextJobName()
+        // Two channels on one file is usually a slip when adding a channel.
+        let inputs = (config?.descendants(where: { $0.name == "InputFile" }) ?? []).compactMap { $0.value }.filter { !$0.isEmpty }
+        if inputs.count > Set(inputs).count, let file = inputs.first(where: { f in inputs.filter { $0 == f }.count > 1 }) {
+            alerts.append(SimparmMessage(title: "Two channels read the same file",
+                                         message: "\((file as NSString).lastPathComponent) is the input of more than one channel. Set Input options ▸ Number of input channels to 1 unless this is intended.",
+                                         severity: "Warning"))
+        }
         nextRun = RunInfo(
             table: config?.firstDescendant { $0.name == "Table" }?.child("ToFile")?.value,
             settings: config?.descendant(named: "SaveConfigFile")?.value,

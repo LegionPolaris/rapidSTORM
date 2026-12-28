@@ -134,6 +134,14 @@ the ten seconds the job takes. A job without that output has no plot.
     channel, images are scaled to the finest pixel size among them and added.
     The colour key the engine draws under each picture is cropped away first
     (toggle). *Export…* writes a PNG.
+* Added after mac-v0.4.0 (M4):
+  * **Thread count.** A loaded settings file's `CPUNumber` is skipped, so a
+    job uses every core of this Mac (the engine's default); the Expert option
+    *Number of CPUs to use* still sets it for the session.
+  * **Same file on two channels** is reported before *Run*, since that is
+    usually a slip when adding a channel.
+  * `macos/bench/rapidstorm-bench` and `profile.sh` time and profile the
+    engine; see BENCHMARK.md.
 * Added after mac-v0.2.0 (M2):
   * **Region of interest.** Under the result image, turn on *ROI* and drag a box
     on the picture. The box is kept per job in
