@@ -70,7 +70,7 @@ S = up to a day, M = a few days, L = a week or more.
 | Faster localisations / renders | M–L | | | Benchmark harness first (Lamin stack, 99,998 frames). Candidates: thread count vs performance cores, Eigen with Accelerate, 16-bit PNG write path, re-bin of large tables. |
 | Icon (test image with microscope) | | S | S | One `.icns` shared by both apps. |
 | Fix render flickering | | S–M | S | T3: reload only when the result file is complete (size stable / written then renamed), double-buffer the canvas. T1: wx image window redraw. |
-| ROI box on render + zoom to ROI | | L | M | T3 overlay on the zoom canvas, drag to draw, "Zoom to ROI". Optional: "Localise only this region" through the engine's ROI input filter. |
+| ROI box on render + zoom to ROI | | L | done | T3 shipped after mac-v0.2.0: drag to draw, "Zoom to ROI", kept per job; "Re-run on ROI" filters the localizations to the box as a new job. |
 | Job gallery | | | M | Grid of result thumbnails, click to open the job or its window. |
 | Drag/drop input files | | S–M | done | T3 shipped 2026-12-25. |
 | Naming menu (in-app name applies to files) | | | M | Job name field drives the output basename; renaming a finished job renames its files. Pairs with window/job renaming. |
@@ -96,7 +96,7 @@ S = up to a day, M = a few days, L = a week or more.
 
 **M1, quick wins** (done, mac-v0.2.0). Icon; flicker fix; engine-ready indicator; alignment pass; fixed image framing; job/window renaming and notes; Export as PNG/TIFF; default startup settings; help popovers; Tier 1 drag-and-drop and renaming; "Report a problem".
 
-**M2, image tools.** ROI draw and zoom; line profile; LUT picker with new engine LUTs; output metadata; job gallery.
+**M2, image tools.** ROI draw, zoom and re-run (done); line profile; LUT picker with new engine LUTs; output metadata; job gallery.
 
 **M3, workflow.** Batch mode; open old jobs and reprocess localisation lists; naming menu; MIP output; multi-channel overlay.
 

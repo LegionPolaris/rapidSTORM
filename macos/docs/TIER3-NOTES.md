@@ -96,6 +96,20 @@ the ten seconds the job takes. A job without that output has no plot.
   the group opened a second main window when the app was launched by
   opening a file.
 
+* Added after mac-v0.2.0 (M2):
+  * **Region of interest.** Under the result image, turn on *ROI* and drag a box
+    on the picture. The box is kept per job in
+    `<basename>-region.txt` beside the outputs and comes back when the same
+    basename is opened again. The readout gives its size in pixels and in
+    µm (from the binning resolution). *Zoom to ROI* fills the view with it;
+    *Clear* removes it.
+  * **Re-run on ROI.** Starts a new job from the finished job's own settings
+    with an expression filter (`posx >= … nm && posx <= … nm && posy …`)
+    so only localizations inside the box reach the outputs, written under
+    `<basename>-roi` (`-roi2`, `-roi3`, … for further regions). The engine's
+    localization counter in the header still counts before the filter; the
+    per-frame plot and the table show the filtered set.
+
 * Added in mac-v0.2.0:
   * **Job names and notes.** Rename… in the sidebar's context menu, the
     pencil beside the job's title or Job ▸ Rename Job… gives a job a name

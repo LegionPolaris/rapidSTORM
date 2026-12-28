@@ -45,7 +45,10 @@ struct JobPage: View {
             if let image = model.jobImages[job.name] {
                 Section("Result image") {
                     if let nsImage = image.image {
-                        ZoomableImageView(image: nsImage)
+                        ZoomableImageView(image: nsImage,
+                                          roi: Binding(get: { model.rois[job.name] }, set: { model.setROI($0, of: job) }),
+                                          nmPerPixel: model.nmPerPixel(of: job),
+                                          onRerunROI: finished ? { model.rerunOnROI(job) } : nil)
                     } else {
                         Text("No image written yet").foregroundStyle(.secondary)
                     }

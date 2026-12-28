@@ -203,19 +203,29 @@ struct EngineLocation {
     /// options) with the changed resolution, writing under a new basename so
     /// the two results can be compared. The finished job is left as it is.
     func rerun(_ job: SimparmNode, changing node: SimparmNode, to value: String) {
-        let info = runInfo[job.name] ?? RunInfo()
         let suffix = node.path.drop { $0 != "DimensionSelector" }
         let axis = node.name.hasPrefix("X") ? "x" : node.name.hasPrefix("Y") ? "y" : "z"
         let tag = "-" + axis + value.filter { $0.isNumber || $0 == "." } + "nm"
+        rerun(job, tag: { _ in tag }, note: "\(node.name) = \(value)") { [weak self] config in
+            guard let self, let target = config.firstDescendant(where: { Array($0.path.suffix(suffix.count)) == Array(suffix) }) else { return false }
+            self.set(target, to: value)
+            return true
+        }
+    }
+
+    /// Run a finished job again as a new job: its own settings (the
+    /// -settings.txt it wrote, else the current options), changed by `change`,
+    /// under the basename with `tag(stem)` appended. `change` returns false to
+    /// call it off.
+    private func rerun(_ job: SimparmNode, tag: @escaping (String) -> String, note: String, change: @escaping (SimparmNode) -> Bool) {
+        let info = runInfo[job.name] ?? RunInfo()
         let apply: () -> Void = { [weak self] in
             guard let self, let config = self.config else { return }
-            if let target = config.firstDescendant(where: { Array($0.path.suffix(suffix.count)) == Array(suffix) }) {
-                self.set(target, to: value)
-            }
+            guard change(config) else { return }
             let oldBase = info.basename ?? config.descendant(named: "Basename")?.value ?? ""
             if !oldBase.isEmpty {
                 let stem = EngineModel.stem(of: oldBase)
-                let newBase = stem + tag
+                let newBase = stem + tag(stem)
                 if let b = config.descendant(named: "Basename") { self.set(b, to: newBase) }
                 // Output names that followed the old basename are emptied, so the
                 // engine derives them from the new one (a value is taken literally).
@@ -223,7 +233,7 @@ struct EngineLocation {
                     if let v = n.value, v.hasPrefix(stem) { self.set(n, to: "") }
                 }
             }
-            self.append(log: "re-running \(job.title) with \(node.name) = \(value)")
+            self.append(log: "re-running \(self.title(of: job)) with \(note)")
             self.run()
         }
         if let path = info.settings, !path.isEmpty, FileManager.default.fileExists(atPath: path) {
@@ -253,12 +263,83 @@ struct EngineLocation {
     }
 
     /// Where a job's notes live: beside its outputs, or nowhere until the job has an output name.
-    func notesPath(of job: SimparmNode) -> String? {
-        if let b = runInfo[job.name]?.basename, !b.isEmpty { return EngineModel.stem(of: b) + "-notes.txt" }
+    func notesPath(of job: SimparmNode) -> String? { sidecarPath(of: job, suffix: "-notes.txt") }
+
+    /// The region file sits beside the notes; "-region" rather than "-roi" so
+    /// the ROI re-run's own outputs (stem-roi.txt, .png) cannot overwrite it.
+    static let regionSuffix = "-region.txt"
+
+    /// A file beside the job's outputs, named after its basename.
+    private func sidecarPath(of job: SimparmNode, suffix: String) -> String? {
+        if let b = runInfo[job.name]?.basename, !b.isEmpty { return EngineModel.stem(of: b) + suffix }
         if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
-            return (image as NSString).deletingPathExtension + "-notes.txt"
+            return (image as NSString).deletingPathExtension + suffix
         }
         return nil
+    }
+
+    // MARK: region of interest
+
+    /// A rectangle on the result image, in image pixels with the origin top left.
+    private(set) var rois: [String: CGRect] = [:]
+    private var roiLoaded: Set<String> = []
+
+    func setROI(_ rect: CGRect?, of job: SimparmNode) {
+        rois[job.name] = rect
+        guard let path = sidecarPath(of: job, suffix: EngineModel.regionSuffix) else { return }
+        if let rect {
+            let text = String(format: "%.0f %.0f %.0f %.0f\n", rect.minX, rect.minY, rect.width, rect.height)
+            try? text.write(toFile: path, atomically: true, encoding: .utf8)
+        } else {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+    }
+
+    /// Read a region drawn in an earlier session, once the job's output name is known.
+    private func loadROI(of job: SimparmNode) {
+        guard !roiLoaded.contains(job.name), let path = sidecarPath(of: job, suffix: EngineModel.regionSuffix) else { return }
+        roiLoaded.insert(job.name)
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }
+        let v = text.split(separator: " ").compactMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if v.count == 4, v[2] > 0, v[3] > 0 { rois[job.name] = CGRect(x: v[0], y: v[1], width: v[2], height: v[3]) }
+    }
+
+    /// Nanometres per pixel of the rendered image, from the binning resolution
+    /// of the dimensions shown on the X and Y axes.
+    func nmPerPixel(of job: SimparmNode) -> CGSize? {
+        guard let selector = imageOutput(of: job)?.child("DimensionSelector") else { return nil }
+        func resolution(_ axis: String) -> Double? {
+            guard let dimension = selector.child("\(axis)Dimension"), let chosen = dimension.value,
+                  let text = dimension.child(chosen)?.child("\(axis)Resolution")?.value else { return nil }
+            return Double(text.filter { $0.isNumber || $0 == "." })
+        }
+        guard let x = resolution("X"), let y = resolution("Y"), x > 0, y > 0 else { return nil }
+        return CGSize(width: x, height: y)
+    }
+
+    /// Run the job again with an expression filter that keeps only the
+    /// localizations inside the region, as a new job tagged "-roi" (then
+    /// "-roi2", "-roi3", ... so earlier region runs are kept).
+    func rerunOnROI(_ job: SimparmNode) {
+        guard let roi = rois[job.name], let nm = nmPerPixel(of: job) else { return }
+        let expression = String(format: "posx >= %.0f nm && posx <= %.0f nm && posy >= %.0f nm && posy <= %.0f nm",
+                                roi.minX * nm.width, roi.maxX * nm.width, roi.minY * nm.height, roi.maxY * nm.height)
+        let tag: (String) -> String = { stem in
+            var n = 1
+            while FileManager.default.fileExists(atPath: stem + "-roi" + (n == 1 ? "" : String(n)) + "-settings.txt") { n += 1 }
+            return "-roi" + (n == 1 ? "" : String(n))
+        }
+        rerun(job, tag: tag, note: "ROI \(expression)") { [weak self] config in
+            guard let self else { return false }
+            guard let target = config.firstDescendant(where: { $0.name == "Expression" && $0.path.contains("CommandLine0") }) else {
+                self.alerts.append(SimparmMessage(title: "No expression filter",
+                                                  message: "The job's outputs have no Expression filter to hold the region. Add one under Output options (it is part of the default output chain).",
+                                                  severity: "Error"))
+                return false
+            }
+            self.set(target, to: expression)
+            return true
+        }
     }
 
     func setNotes(_ text: String, of job: SimparmNode) {
@@ -518,6 +599,8 @@ struct EngineLocation {
         runInfo[job.name] = nil
         jobTitles[job.name] = nil
         notes[job.name] = nil
+        rois[job.name] = nil
+        roiLoaded.remove(job.name)
         incompleteImages.remove(job.name)
         if focusedJobName == job.name { focusedJobName = nil }
         onJobClosed?(job.name)
@@ -537,6 +620,7 @@ struct EngineLocation {
             // A job that was already complete when its tree arrived never reports a progress change.
             if jobTimes[job.name]?.finished == nil, isFinished(job) { jobTimes[job.name]?.finished = Date() }
             loadNotes(of: job)
+            loadROI(of: job)
             guard let output = imageOutput(of: job), let path = output.child("ToFile")?.value, !path.isEmpty else { continue }
             let finished = isFinished(job)
             let current = jobImages[job.name]
