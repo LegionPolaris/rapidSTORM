@@ -15,7 +15,7 @@ struct OptionsPage: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(groups) { group in
                     jump(group.title, id: group.name, icon: icon(for: group.name))
                 }
@@ -78,8 +78,8 @@ struct OptionsPage: View {
             Label(title, systemImage: icon)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
                 .background(selected ? AnyShapeStyle(.selection.opacity(0.25)) : AnyShapeStyle(.clear),
                             in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(RoundedRectangle(cornerRadius: 5))

@@ -127,7 +127,7 @@ struct BoolRow: View {
     let node: SimparmNode
 
     var body: some View {
-        HStack {
+        HStack(spacing: Spacing.controls) {
             Toggle(node.desc, isOn: Binding(
                 get: { node.value == "true" },
                 set: { model.set(node, to: $0 ? "true" : "false") }
@@ -144,10 +144,11 @@ struct TriggerRow: View {
 
     var body: some View {
         LabeledContent("") {
-            HStack {
+            HStack(spacing: Spacing.controls) {
                 Button(node.desc) { model.trigger(node) }
                 HelpButton(node: node)
             }
+            .padding(.vertical, Spacing.rowInset / 2)
         }
     }
 }
@@ -177,7 +178,7 @@ struct ChoiceRow: View {
     var body: some View {
         let options = node.children.filter { model.isVisible($0) }
         let value = node.value ?? ""
-        HStack {
+        HStack(spacing: Spacing.controls) {
             Picker(node.desc, selection: Binding(
                 get: { value },
                 set: { model.set(node, to: $0) }
@@ -217,7 +218,7 @@ struct TextRow: View {
 
     var body: some View {
         LabeledContent(node.desc) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if node.isOptional {
                     Toggle("", isOn: Binding(
                         get: { node.value != nil },
@@ -276,7 +277,7 @@ struct FileRow: View {
 
     var body: some View {
         LabeledContent(node.desc) {
-            HStack {
+            HStack(spacing: Spacing.controls) {
                 TextField("", text: $draft)
                     .textFieldStyle(.roundedBorder)
                     .frame(minWidth: 220)

@@ -198,7 +198,7 @@ struct LineProfileView: View {
                     .frame(height: 150)
                 Text("\(profile.samples.count) samples over \(plot.lengthText)\(plot.clipped ? " inside the ROI" : ""); min \(Int(profile.minValue)), max \(Int(profile.maxValue)), mean \(Int(profile.meanValue))")
                     .font(.caption).foregroundStyle(.secondary)
-                HStack(spacing: 10) {
+                HStack(spacing: Spacing.controls) {
                     WidthSlider(width: $plot.width)
                     Picker("Channel", selection: $plot.channel) {
                         ForEach(ProfileChannel.allCases) { Text($0.rawValue).tag($0) }
@@ -260,32 +260,38 @@ struct ProfileChart: View {
         let top = niceCeiling(profile.maxValue)
         let bottom = compact ? 0 : niceFloor(profile.minValue, below: top)
         Chart(profile.samples) { s in
+            AreaMark(x: .value("Distance", distance(s.distance)), yStart: .value("Floor", bottom), yEnd: .value("Gray Value", s.value))
+                .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.28), Color.accentColor.opacity(0.02)], startPoint: .top, endPoint: .bottom))
+                .interpolationMethod(.monotone)
             LineMark(x: .value("Distance", distance(s.distance)), y: .value("Gray Value", s.value))
-                .foregroundStyle(.black)
-                .lineStyle(StrokeStyle(lineWidth: 1))
+                .foregroundStyle(Color.accentColor)
+                .lineStyle(StrokeStyle(lineWidth: compact ? 1 : 1.5))
+                .interpolationMethod(.monotone)
         }
         .chartXAxisLabel(inMicrons ? "Distance (µm)" : "Distance (pixels)", alignment: .center)
-        .chartYAxisLabel("Gray Value", position: .leading, alignment: .center)
+        .chartYAxisLabel("Gray value", position: .leading, alignment: .center)
         .chartYScale(domain: bottom...top)
         .chartXScale(domain: 0...max(distance(profile.samples.last?.distance ?? 1), 1e-6))
         .chartXAxis {
             AxisMarks(position: .bottom, values: .automatic(desiredCount: compact ? 5 : 8)) {
-                AxisGridLine().foregroundStyle(Color.gray.opacity(0.3))
-                AxisTick(length: 5).foregroundStyle(.black)
-                AxisValueLabel().foregroundStyle(.black)
+                AxisGridLine().foregroundStyle(.quaternary)
+                AxisTick(length: 4).foregroundStyle(.tertiary)
+                AxisValueLabel().foregroundStyle(.secondary)
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: compact ? 4 : 7)) {
-                AxisGridLine().foregroundStyle(Color.gray.opacity(0.3))
-                AxisTick(length: 5).foregroundStyle(.black)
-                AxisValueLabel().foregroundStyle(.black)
+                AxisGridLine().foregroundStyle(.quaternary)
+                AxisTick(length: 4).foregroundStyle(.tertiary)
+                AxisValueLabel().foregroundStyle(.secondary)
             }
         }
-        .chartPlotStyle { $0.background(Color.white).border(Color.black, width: 1) }
+        .font(.caption)
+        .chartPlotStyle {
+            $0.background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+              .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary, lineWidth: 1))
+        }
         .padding(compact ? 4 : 12)
-        .background(Color.white)
-        .environment(\.colorScheme, .light)
     }
 
     private func distance(_ px: Double) -> Double {
@@ -322,17 +328,27 @@ struct ProfilePlotWindow: View {
         @Bindable var plot = plot
         VStack(spacing: 0) {
             if let profile = plot.profile {
-                HStack(spacing: 12) {
-                    Text(String(format: "n=%d  min=%.0f  max=%.0f  mean=%.1f", profile.samples.count, profile.minValue, profile.maxValue, profile.meanValue))
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    Text("length \(plot.lengthText)\(plot.clipped ? " inside the ROI" : ""), width \(profile.width) px, \(profile.channel.rawValue.lowercased())")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
+                // The same header as a job page: a section title, then the numbers as stats.
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionHeader(title: "Profile")
+                    HStack(alignment: .top, spacing: 28) {
+                        Stat(title: "Samples", value: "\(profile.samples.count)")
+                        Stat(title: "Min", value: String(format: "%.0f", profile.minValue))
+                        Stat(title: "Max", value: String(format: "%.0f", profile.maxValue))
+                        Stat(title: "Mean", value: String(format: "%.1f", profile.meanValue))
+                        Stat(title: "Length", value: plot.lengthText)
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(plot.clipped ? "Inside the ROI" : "Whole line").font(.caption).foregroundStyle(.secondary)
+                            Text("\(profile.width) px wide · \(profile.channel.rawValue.lowercased())").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 6)
+                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
                 HSplitView {
                     ProfileChart(profile: profile, nmPerPixel: plot.nmPerPixel, inMicrons: inMicrons && plot.nmPerPixel != nil)
                         .frame(minWidth: 560, minHeight: 420)
+                        .padding(.horizontal, 4)
                     if showList {
                         ProfileList(profile: profile, nmPerPixel: plot.nmPerPixel)
                             .frame(minWidth: plot.nmPerPixel == nil ? 200 : 290, idealWidth: 300)
@@ -344,7 +360,8 @@ struct ProfilePlotWindow: View {
                     .frame(minWidth: 640, minHeight: 420)
             }
             Divider()
-            HStack(spacing: 8) {
+            // The run bar's look: controls on a bar, the live switch on the right.
+            HStack(spacing: Spacing.controls) {
                 Toggle("List", isOn: $showList).toggleStyle(.button)
                     .help("Show the values as a table beside the plot")
                 Button("Copy") { copy() }.disabled(plot.profile == nil)
@@ -362,11 +379,13 @@ struct ProfilePlotWindow: View {
                         .help("Show the distance in micrometres instead of pixels")
                 }
                 Spacer()
-                Toggle("Live", isOn: $plot.live).toggleStyle(.button).tint(.red)
+                Toggle("Live", isOn: $plot.live).toggleStyle(.button)
+                    .tint(plot.live ? .accentColor : nil)
                     .help("Follow the line as it is drawn; off keeps this plot while you draw another")
             }
             .controlSize(.small)
-            .padding(10)
+            .padding(.horizontal, Spacing.bar).padding(.vertical, 10)
+            .background(.bar)
         }
         .onChange(of: plot.width) { _, _ in plot.recompute() }
         .onChange(of: plot.channel) { _, _ in plot.recompute() }

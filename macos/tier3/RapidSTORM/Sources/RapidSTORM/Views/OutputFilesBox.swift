@@ -111,19 +111,20 @@ struct ProjectionSection: View {
     var body: some View {
         if let image, let nsImage = image.image {
             ZoomableImageView(image: nsImage, roi: roi, nmPerPixel: nmPerPixel, onRerunROI: onRerunROI, plotTitle: "\(title) projection")
-            HStack {
+            HStack(spacing: Spacing.controls) {
                 Text(image.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: image.path)) }
                     .controlSize(.small)
             }
+            .padding(.vertical, Spacing.rowInset)
         } else if let progress = model.projectionProgress[key] {
-            HStack(spacing: 10) {
+            HStack(spacing: Spacing.controls) {
                 ProgressView(value: progress).frame(maxWidth: 300)
                 Text("Reading the stack… \(Int(progress * 100)) %").font(.caption).foregroundStyle(.secondary).monospacedDigit()
             }
         } else {
-            HStack(spacing: 10) {
+            HStack(spacing: Spacing.controls) {
                 Button("Build Projection from the Stack", action: build)
                 Text("Reads the input stack once more; the localizations are not run again.")
                     .font(.caption).foregroundStyle(.secondary)

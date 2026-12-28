@@ -60,14 +60,14 @@ struct OverlayView: View {
 
     var body: some View {
         HSplitView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Spacing.controls) {
                 Text("Channels").font(.headline)
                 if sources.isEmpty {
                     Text("Run a job per channel first, or open finished jobs from disk; jobs with a result image appear here.")
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach($channels) { $channel in
-                    HStack(spacing: 8) {
+                    HStack(spacing: Spacing.controls) {
                         Picker("", selection: $channel.job) {
                             ForEach(sources) { source in Text(source.title).tag(source.id) }
                         }
@@ -89,7 +89,7 @@ struct OverlayView: View {
                 Toggle("Hide colour keys under the pictures", isOn: $hideKeys)
                     .help("Crops each image above its colour key, found as the first full-width coloured row from the bottom")
                 Spacer()
-                HStack {
+                HStack(spacing: Spacing.controls) {
                     Button("Render") { render() }
                         .buttonStyle(.borderedProminent)
                         .disabled(channels.isEmpty)
@@ -98,7 +98,7 @@ struct OverlayView: View {
                 Text("Images are scaled to the finest pixel size among the channels and added together (screen blend).")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(14)
+            .padding(Spacing.bar)
             .frame(minWidth: 420, maxWidth: 460)
             Group {
                 if let composite {

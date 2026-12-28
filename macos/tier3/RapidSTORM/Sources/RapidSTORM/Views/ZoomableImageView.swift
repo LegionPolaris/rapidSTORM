@@ -23,7 +23,7 @@ struct ZoomableImageView: View {
     @State private var line: (CGPoint, CGPoint)? = nil
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: Spacing.underPicture) {
             ZoomableImageCanvas(image: image, controller: controller, zoom: $zoom,
                                 roi: roi ?? .constant(nil), line: $line, tool: roi == nil && tool == .roi ? .pan : tool,
                                 lineWidth: plot.width)
@@ -31,7 +31,7 @@ struct ZoomableImageView: View {
                 .frame(height: height)
                 .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.controls) {
                 Text("\(pixelSize.width, specifier: "%.0f") × \(pixelSize.height, specifier: "%.0f") px")
                     .font(.caption).foregroundStyle(.secondary)
                 if let rect = roi?.wrappedValue {
@@ -53,7 +53,7 @@ struct ZoomableImageView: View {
                 }
                 .controlSize(.small)
             }
-            HStack(spacing: 8) {
+            HStack(spacing: Spacing.controls) {
                 Picker("Tool", selection: $tool) {
                     Image(systemName: "hand.draw").tag(CanvasTool.pan).help("Drag to pan")
                     if roi != nil { Image(systemName: "rectangle.dashed").tag(CanvasTool.roi).help("Drag to draw a region of interest") }

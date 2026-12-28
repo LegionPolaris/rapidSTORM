@@ -32,12 +32,13 @@ struct ArchivedJobPage: View {
                                               roi: Binding(get: { model.archivedROIs[job.stem] }, set: { model.setArchivedROI($0, of: job) }),
                                               nmPerPixel: nmPerPixel,
                                               plotTitle: job.title)
-                            HStack {
+                            HStack(spacing: Spacing.controls) {
                                 Text(job.image ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 Button("Open in Preview") { if let p = job.image { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } }
                                     .controlSize(.small)
                             }
+                            .padding(.vertical, Spacing.rowInset)
                         } else {
                             HStack {
                                 Spacer()
@@ -101,7 +102,7 @@ struct ArchivedJobPage: View {
                         }
                     }
                     Divider()
-                    VStack(spacing: 6) {
+                    VStack(spacing: Spacing.stacked) {
                         Button { model.runAgain(job) } label: { Text("Run Again").frame(maxWidth: .infinity) }
                             .help("Load the saved settings and run the localization again as a new job")
                         Button { model.reprocess(job) } label: { Text("Reprocess Localizations").frame(maxWidth: .infinity) }
@@ -110,7 +111,7 @@ struct ArchivedJobPage: View {
                     }
                     Spacer()
                 }
-                .padding(14)
+                .padding(Spacing.bar)
                 .frame(width: 230)
             }
         }

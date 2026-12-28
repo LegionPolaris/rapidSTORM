@@ -142,7 +142,7 @@ struct TabStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .bottom, spacing: 2) {
+            HStack(alignment: .bottom, spacing: 6) {
                 TabButton(selected: selection == .options, action: { selection = .options }) {
                     Label("Job options", systemImage: "slider.horizontal.3")
                 }
@@ -390,7 +390,7 @@ struct RunBar: View {
     var body: some View {
         VStack(spacing: 0) {
             Divider()
-            HStack {
+            HStack(spacing: Spacing.controls) {
                 if case .job(let name) = selection, let job = model.root.child(name) {
                     let finished = model.isFinished(job)
                     Text(finished ? "Finished" : "Running…").foregroundStyle(.secondary)
@@ -419,8 +419,8 @@ struct RunBar: View {
                         .help("Start a localization job with the current options (⌘R)")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, Spacing.bar)
+            .padding(.vertical, 12)
             .background(.bar)
         }
     }

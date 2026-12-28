@@ -39,7 +39,7 @@ struct BatchView: View {
                 return !providers.isEmpty
             }
             .overlay { if dropTargeted { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 2) } }
-            HStack {
+            HStack(spacing: Spacing.controls) {
                 Button("Add Files…") { addFiles() }
                 Button("Clear") { files.removeAll() }.disabled(files.isEmpty)
                 Spacer()
@@ -47,7 +47,7 @@ struct BatchView: View {
             }
             Divider()
             if let batch = model.batch {
-                HStack {
+                HStack(spacing: Spacing.controls) {
                     ProgressView(value: Double(batch.done.count), total: Double(batch.total))
                     Text("\(batch.done.count) of \(batch.total) done, \(batch.running.count) running")
                         .font(.caption).monospacedDigit()

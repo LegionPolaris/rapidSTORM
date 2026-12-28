@@ -34,7 +34,7 @@ struct JobPage: View {
                                 placeholder("No image written yet")
                             }
                             if model.pendingRelocalise.contains(job.name) {
-                                HStack(spacing: 10) {
+                                HStack(spacing: Spacing.controls) {
                                     Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
                                     Text("The render resolution changed. The picture above is re-binned; run the localization again for the new pixel size.")
                                         .font(.caption)
@@ -45,9 +45,9 @@ struct JobPage: View {
                                     Button("Keep") { model.pendingRelocalise.remove(job.name) }
                                         .controlSize(.small)
                                 }
-                                .padding(.vertical, 2)
+                                .padding(.vertical, Spacing.rowInset)
                             }
-                            HStack {
+                            HStack(spacing: Spacing.controls) {
                                 Text(image.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                                 Spacer()
                                 if model.rebinning.contains(job.name) {
@@ -62,6 +62,7 @@ struct JobPage: View {
                                     .disabled(image.image == nil)
                             }
                             .controlSize(.small)
+                            .padding(.vertical, Spacing.rowInset)
                         } else {
                             placeholder(finished ? "This job has no image output" : "Waiting for the first image…")
                         }
@@ -168,7 +169,7 @@ struct JobHeader: View {
         let finished = model.isFinished(job)
         let progress = model.progress(of: job)
         let fraction = progress?.value.flatMap(Double.init).map { min(max($0, 0), 1) }
-        HStack(spacing: 10) {
+        HStack(spacing: Spacing.controls) {
             Text(model.title(of: job)).font(.headline).lineLimit(1)
             Button { model.jobToRename = job.name } label: { Image(systemName: "pencil") }
                 .buttonStyle(.plain)
@@ -188,8 +189,8 @@ struct JobHeader: View {
                     .lineLimit(1).fixedSize()
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, Spacing.bar)
+        .padding(.vertical, 10)
     }
 }
 
@@ -223,7 +224,7 @@ struct JobAside: View {
                 }
             }
             Divider()
-            VStack(spacing: 6) {
+            VStack(spacing: Spacing.stacked) {
                 if !inOwnWindow {
                     Button { JobWindows.shared.open(job, model: model) } label: { wide("Open in New Window") }
                         .help("Show this job in its own window, to compare it with another side by side")
@@ -241,7 +242,7 @@ struct JobAside: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
+        .padding(Spacing.bar)
     }
 
     private func wide(_ title: String) -> some View {
