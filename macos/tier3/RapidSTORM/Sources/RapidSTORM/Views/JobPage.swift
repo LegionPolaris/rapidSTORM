@@ -16,6 +16,7 @@ struct JobPage: View {
 
     var body: some View {
         let finished = model.isFinished(job)
+        let _ = showMIP || model.mipImages[job.name] != nil
         VStack(spacing: 0) {
             JobHeader(job: job)
             Divider()
@@ -31,6 +32,20 @@ struct JobPage: View {
                                                   plotTitle: model.title(of: job))
                             } else {
                                 placeholder("No image written yet")
+                            }
+                            if model.pendingRelocalise.contains(job.name) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(.orange)
+                                    Text("The render resolution changed. The picture above is re-binned; run the localization again for the new pixel size.")
+                                        .font(.caption)
+                                    Spacer()
+                                    Button("Re-localise\(EngineModel.resolutionTag(model.nmPerPixel(of: job)).replacingOccurrences(of: "_", with: " at ").replacingOccurrences(of: "nmpx", with: " nm/px"))") { model.relocalise(job) }
+                                        .controlSize(.small)
+                                        .help("Run this job again as a new job at the resolution now set")
+                                    Button("Keep") { model.pendingRelocalise.remove(job.name) }
+                                        .controlSize(.small)
+                                }
+                                .padding(.vertical, 2)
                             }
                             HStack {
                                 Text(image.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -64,16 +79,14 @@ struct JobPage: View {
                         }
                     }
 
-                    if let mip = model.mipImages[job.name], let nsImage = mip.image {
+                    if finished {
                         Section {
                             DisclosureGroup(isExpanded: $showMIP) {
-                                ZoomableImageView(image: nsImage)
-                                HStack {
-                                    Text(mip.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                                    Spacer()
-                                    Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: mip.path)) }
-                                        .controlSize(.small)
-                                }
+                                ProjectionSection(image: model.mipImages[job.name], key: job.name, title: model.title(of: job),
+                                                  roi: Binding(get: { model.projectionROIs[job.name] }, set: { model.setProjectionROI($0, of: job) }),
+                                                  nmPerPixel: model.cameraPixelSize(of: job),
+                                                  onRerunROI: { model.rerunOnProjectionROI(job) },
+                                                  build: { model.buildProjection(of: job) })
                             } label: {
                                 Text("Maximum intensity projection").fontWeight(.medium)
                             }
@@ -224,7 +237,7 @@ struct JobAside: View {
                     .help("Save the rendered image as PNG or TIFF")
             }
             Spacer()
-            Text("Change a display option (palette, resolution) below the image and it rebuilds from the cached localizations.")
+            Text("Display options under the image re-bin the cached localizations.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

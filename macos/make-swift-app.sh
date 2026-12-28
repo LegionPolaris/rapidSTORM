@@ -14,13 +14,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PKG=$HERE/tier3/RapidSTORM
 
 ( cd "$PKG" && swift build -c release --arch arm64 2>&1 | tail -3 )
-BIN=$(cd "$PKG" && swift build -c release --arch arm64 --show-bin-path)/RapidSTORM
+BIN=$(cd "$PKG" && swift build -c release --arch arm64 --show-bin-path)/rapidSTORM
 
 APP=$OUT/rapidSTORM.app
 C=$APP/Contents
 rm -rf "$APP"
 mkdir -p "$C/MacOS" "$C/Resources" "$C/Helpers"
-cp "$BIN" "$C/MacOS/RapidSTORM"
+cp "$BIN" "$C/MacOS/rapidSTORM"
 cp "$PKG/Resources/Info.plist" "$C/Info.plist"
 # Version and macOS floor follow the engine bundle (set VERSION/BUILD_NUMBER to override).
 EV=$(plutil -extract CFBundleShortVersionString raw "$ENGINE/Contents/Info.plist")

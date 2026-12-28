@@ -4,6 +4,7 @@ import PackageDescription
 let package = Package(
     name: "RapidSTORM",
     platforms: [.macOS(.v14)],
+    products: [.executable(name: "rapidSTORM", targets: ["RapidSTORM"])],
     targets: [
         .executableTarget(
             name: "RapidSTORM",

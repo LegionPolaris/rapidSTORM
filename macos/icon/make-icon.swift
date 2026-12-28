@@ -4,7 +4,7 @@
 //
 // Draws the macOS icon shape (a rounded square on a 1024 pt canvas) filled
 // with the rendered image, darkened a little, with a microscope
-// in the middle, then writes the PNGs of an iconset and runs iconutil to make
+// in the middle and the name under it, then writes the PNGs of an iconset and runs iconutil to make
 // rapidSTORM.icns in <out-dir>.
 import AppKit
 import Foundation
@@ -88,6 +88,18 @@ objective.line(to: NSPoint(x: cx + 1.5 * u, y: cy - 3.5 * u))
 stroke(objective, 5 * u)
 // Focus knob on the pillar.
 NSBezierPath(ovalIn: NSRect(x: cx + 10 * u, y: cy - 14 * u, width: 10 * u, height: 10 * u)).fill()
+NSGraphicsContext.restoreGraphicsState()
+
+// The name under the microscope, as the project writes it: lower-case r, capital STORM.
+NSGraphicsContext.saveGraphicsState()
+glow.set()
+let wordmark = NSAttributedString(string: "rapidSTORM", attributes: [
+    .font: NSFont.systemFont(ofSize: 11.5 * u, weight: .heavy),
+    .foregroundColor: NSColor.white,
+    .kern: 0.4 * u,
+])
+let textSize = wordmark.size()
+wordmark.draw(at: NSPoint(x: cx - textSize.width / 2, y: body.minY + 10 * u))
 NSGraphicsContext.restoreGraphicsState()
 
 canvas.unlockFocus()

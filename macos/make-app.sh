@@ -36,6 +36,9 @@ mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources/rapidstorm" \
 cp "$PREFIX/bin/rapidstorm" "$C/MacOS/rapidstorm-bin"
 cp "$(dirname "$0")/rapidstorm-batch" "$C/MacOS/rapidstorm-batch"
 chmod 755 "$C/MacOS/rapidstorm-batch"
+# The stack reader the SwiftUI front end uses for the frame preview and the
+# projection after a run; it links the same libtiff as the engine.
+clang -O2 -Wall -I"$BREW/include" -L"$BREW/lib" -ltiff -o "$C/MacOS/rapidstorm-stack" "$(dirname "$0")/stack/rapidstorm-stack.c"
 cp "$PREFIX/share/rapidstorm/"* "$C/Resources/rapidstorm/"
 [ -d "$PREFIX/share/doc/rapidstorm" ] && cp -R "$PREFIX/share/doc/rapidstorm" "$C/Resources/doc"
 
@@ -112,10 +115,13 @@ EOF
 fi
 
 # --- dylibs: copy the closure into Frameworks and rewrite install names ------
-python3 -I - "$APP" "$C/MacOS/rapidstorm-bin" "$C"/Resources/gm/coders/*.so <<'EOF'
+python3 -I - "$APP" "$C/MacOS/rapidstorm-bin" "$C/MacOS/rapidstorm-stack" "$C"/Resources/gm/coders/*.so <<'EOF'
 import os, shutil, subprocess, sys
 
-app, binary, modules = sys.argv[1], sys.argv[2], sys.argv[3:]
+app = sys.argv[1]
+binaries = [f for f in sys.argv[2:] if not f.endswith(".so")]
+modules = [f for f in sys.argv[2:] if f.endswith(".so")]
+binary = binaries[0]
 fw = os.path.join(app, "Contents", "Frameworks")
 
 def deps(path):
@@ -148,7 +154,7 @@ def resolve(d, referrer):
 
 name_of = {}      # realpath -> bundled basename
 alias = {}        # referenced basename -> bundled basename
-todo = [binary] + modules
+todo = binaries + modules
 while todo:
     f = todo.pop()
     for d in deps(f):
@@ -181,7 +187,8 @@ def rewrite(path, is_dylib, rpath):
     if r.returncode != 0:
         sys.exit(f"install_name_tool failed on {path}:\n{r.stderr}")
 
-rewrite(binary, False, "@executable_path/../Frameworks")
+for b in binaries:
+    rewrite(b, False, "@executable_path/../Frameworks")
 for m in modules:
     rewrite(m, True, "@loader_path/../../../Frameworks")
 for base in name_of.values():
@@ -238,11 +245,12 @@ echo -n 'APPL????' > "$C/PkgInfo"
 find "$C/Frameworks" "$C/Resources/gm/coders" \( -name '*.dylib' -o -name '*.so' \) -print0 \
     | xargs -0 -n1 codesign --force --sign - 2>&1 | grep -v 'replacing existing signature' || true
 codesign --force --sign - "$C/MacOS/rapidstorm-bin"
+codesign --force --sign - "$C/MacOS/rapidstorm-stack"
 codesign --force --sign - "$C/MacOS/rapidstorm-batch"
 codesign --force --sign - "$APP"
 
 # --- checks ------------------------------------------------------------------
-if find "$C" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'rapidstorm-bin' \) -print0 \
+if find "$C" -type f \( -name '*.dylib' -o -name '*.so' -o -name 'rapidstorm-bin' -o -name 'rapidstorm-stack' \) -print0 \
      | xargs -0 otool -L | grep -E '^\s+(/opt/|/private/|/Users/)' ; then
     echo "ERROR: unbundled library references remain"; exit 1
 fi

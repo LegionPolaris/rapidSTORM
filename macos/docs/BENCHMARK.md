@@ -67,6 +67,33 @@ every run (the outputs are identical across builds and thread counts).
 
 For scale: the first 5,000 frames (178,474 localizations) take about 2.5 s.
 
+## Cost of the extra outputs (testers' round 3)
+
+The testers asked what the optional outputs cost, with localisation the
+priority. Same harness, same stack (both channels, 100,000 frames,
+1,763,928 localizations), the 0.5.0.2 engine on all 14 cores, median of 3:
+
+| settings | job time | localizations/s |
+|---|---|---|
+| testers' chain (Count, Progress, Cache > Expression > Image + Table) | 10.0 s | 176 k |
+| the same plus the maximum-intensity projection output | 11.2 s | 157 k |
+
+So the engine's projection output costs about 1 s on this stack (+11 %),
+because it runs inside the engine's output chain, frame by frame, while the
+localisation runs. The SwiftUI app therefore offers the projection two ways:
+
+* ticked before the run, the engine writes it as above;
+* *Build Projection from the Stack* afterwards reads the stack again with
+  the bundled `rapidstorm-stack` helper (libtiff): 50,000 frames of
+  128×128 in about 1.5 s, in a separate process, so the localisation is
+  not touched at all.
+
+The Count and Progress outputs could not be timed separately: the harness
+(and the app) learn that a job has finished from the Progress value
+reaching 1, so a settings set without it never reports completion. Both
+outputs only increment a counter per frame; nothing in the profile above
+attributes measurable time to them.
+
 ## What changed in M4
 
 * **Thread count.** The engine defaults `CPUNumber` to the number of online

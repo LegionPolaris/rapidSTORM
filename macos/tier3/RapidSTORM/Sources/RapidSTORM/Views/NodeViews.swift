@@ -80,7 +80,7 @@ struct HelpButton: View {
                 Image(systemName: "info.circle").foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help(node.help)
+            .help(node.hint)
             .popover(isPresented: $shown, arrowEdge: .trailing) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(node.desc).font(.headline)
@@ -118,7 +118,7 @@ struct EntryRow: View {
             }
         }
         .disabled(!node.editable)
-        .help(node.help)
+        .help(node.hint)
     }
 }
 

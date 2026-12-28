@@ -134,6 +134,62 @@ the ten seconds the job takes. A job without that output has no plot.
     channel, images are scaled to the finest pixel size among them and added.
     The colour key the engine draws under each picture is cropped away first
     (toggle). *Export…* writes a PNG.
+* Added after mac-v0.5.0 (testers' round 3):
+  * **Output files box** at the top of Output options: *Maximum intensity
+    projection* as a check box (it adds or removes the engine's
+    `MaximumImage` output), and the formats the result files are kept in:
+    PNG and/or TIFF for the localised render, TIFF and/or PNG for the
+    projection. The engine writes PNG and TIFF; after a job finishes the app
+    converts to the other format and drops the one not ticked (the render's
+    TIFF keeps the nm calibration via `writeTIFF`).
+  * **File names**: the render is `<input>_<res>nmpx_loc.png` (for example
+    `stack_10nmpx_loc.png`, `_5x10nmpx` when the axes differ) and the
+    projection `<input>_MIP.tif`. `applyNamingDefaults()` sets the `ToFile`
+    entries whenever the basename, the render resolution or the projection
+    output changes and before *Run*; a name the user typed is left alone
+    (`setDefault` records what the app set, so `set` can tell the two
+    apart). `baseStem(ofOutput:)` strips the suffixes again for the sidecar
+    files and for opening a finished job from its render.
+  * **Projection after the run**: `rapidstorm-stack` (C, libtiff, built and
+    bundled by `make-app.sh` beside `rapidstorm-bin`) reads the stack again
+    and writes the maximum over all frames; *Build Projection from the
+    Stack* on a finished or archived job's tab and in the Job menu, with a
+    progress bar. ImageIO cannot read the OME-TIFF stacks cameras write (it
+    counts the frames but fails on the first), hence the helper. 50,000
+    frames of 128×128 take about 1 s. The file is stretched to 0–65535 like
+    the engine's own `MaximumImage` output, so the two look alike.
+  * **Stack preview** under Input options (*Preview the stack*): a slider
+    and stepper through the frames, each read through the same helper and
+    stretched between its 0.05 and 99.95 percentiles. The frame count takes
+    a few seconds on a 2 GB stack, so the box loads only when opened.
+  * **Re-localise on demand**: a resolution change on a finished job no
+    longer starts a new job at once (which fired after one of the two
+    fields, giving rectangular pixels). The engine re-bins as before and the
+    job tab shows a banner with *Re-localise at N nm/px* (both axes as now
+    set, new job tagged `-<res>nm`) and *Keep*; also *Job ▸ Re-localise at
+    New Resolution*.
+  * **Profile plot** (Fiji's): the window opens at 880×660 (4:3) with the
+    chart at least 560×420; the averaging width is a slider (1–100 px) drawn
+    on the image as a translucent band; the plot covers only the part of the
+    line inside the region of interest (`ProfilePlotModel.clip`, Liang–
+    Barsky), its x axis spans that length and the y axis is autoscaled
+    between round bounds below the minimum and above the maximum.
+  * **Movable line**: the ends of the profile line are handles (grab within
+    8 screen pixels, with any tool); with the line tool the body of the line
+    drags the whole line. The pointer shows a hand over a handle.
+  * **Projection tools**: the projection on a job tab has the same zoom, ROI
+    and line tools as the render; its ROI is in camera pixels and *Re-run on
+    ROI* converts it with the camera pixel size (`PixelSizeInNM`).
+  * **Menus** in sections (File: new / open / save / defaults; Job: start,
+    next-run options, the job in front, several jobs, stopping); tooltips
+    are the first sentence of the engine's help with the full text in the ⓘ
+    popover (`SimparmNode.hint`); the job aside's hint is one line.
+  * **Name**: the executable is `rapidSTORM` (was `RapidSTORM`), so crash
+    reports and Activity Monitor read the project's casing, and the icon
+    carries the `rapidSTORM` wordmark under the microscope.
+  * **Log file**: everything *Copy Engine Log* would copy is also written to
+    `~/Library/Logs/rapidSTORM/<bundle id>.log`, started afresh at each
+    launch, so a tester can attach it after a crash.
 * Added after mac-v0.5.0 (classic layout):
   * **One window, tabs across the top**, as in the classic front end: *Job
     options*, then one tab per job (a green dot when finished, orange while

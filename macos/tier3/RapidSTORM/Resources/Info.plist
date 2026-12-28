@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleExecutable</key><string>RapidSTORM</string>
+    <key>CFBundleExecutable</key><string>rapidSTORM</string>
     <key>CFBundleIdentifier</key><string>org.rapidstorm.rapidSTORM.swiftui</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>rapidSTORM</string>

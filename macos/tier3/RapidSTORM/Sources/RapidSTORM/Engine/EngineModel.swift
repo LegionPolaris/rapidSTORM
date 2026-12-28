@@ -25,6 +25,8 @@ enum UserLevel: Int, CaseIterable, Identifiable {
 struct EngineLocation {
     let launcher: URL
     let defaultConfig: URL
+    /// The libtiff stack reader beside the engine (frame preview, projection after a run).
+    var stackTool: URL { launcher.deletingLastPathComponent().appendingPathComponent("rapidstorm-stack") }
 
     static func locate() -> EngineLocation? {
         let env = ProcessInfo.processInfo.environment
@@ -55,6 +57,27 @@ struct EngineLocation {
     var mipImages: [String: JobImage] = [:]
     /// Result-image paths after a rename of the files (the engine's tree keeps the old name).
     var imagePathOverride: [String: String] = [:]
+    /// Projections of jobs opened from disk, by stem.
+    var archivedMIPs: [String: JobImage] = [:]
+    /// Projection being built from a stack, by job name or archived stem, 0...1.
+    var projectionProgress: [String: Double] = [:]
+    /// A rectangle drawn on a projection, in camera pixels.
+    var projectionROIs: [String: CGRect] = [:]
+    /// Finished jobs whose render resolution was changed and not yet re-localised.
+    var pendingRelocalise: Set<String> = []
+    /// Output names the user typed; the defaults leave them alone.
+    var userNamedFiles: Set<String> = []
+    /// Values this app set as naming defaults, by node path, to tell them from the user's.
+    var autoNamed: [String: String] = [:]
+    /// Jobs whose render has been converted or trimmed to the chosen formats.
+    var outputsFinished: Set<String> = []
+    /// Projection files already converted or trimmed to the chosen formats.
+    var projectionsFinished: Set<String> = []
+    /// Which formats the result files are kept in (remembered between launches).
+    var saveRenderPNG = UserDefaults.standard.object(forKey: "saveRenderPNG") as? Bool ?? true { didSet { UserDefaults.standard.set(saveRenderPNG, forKey: "saveRenderPNG"); if !saveRenderPNG && !saveRenderTIFF { saveRenderTIFF = true } } }
+    var saveRenderTIFF = UserDefaults.standard.object(forKey: "saveRenderTIFF") as? Bool ?? false { didSet { UserDefaults.standard.set(saveRenderTIFF, forKey: "saveRenderTIFF"); if !saveRenderPNG && !saveRenderTIFF { saveRenderPNG = true } } }
+    var saveProjectionTIFF = UserDefaults.standard.object(forKey: "saveProjectionTIFF") as? Bool ?? true { didSet { UserDefaults.standard.set(saveProjectionTIFF, forKey: "saveProjectionTIFF"); if !saveProjectionPNG && !saveProjectionTIFF { saveProjectionPNG = true } } }
+    var saveProjectionPNG = UserDefaults.standard.object(forKey: "saveProjectionPNG") as? Bool ?? false { didSet { UserDefaults.standard.set(saveProjectionPNG, forKey: "saveProjectionPNG"); if !saveProjectionPNG && !saveProjectionTIFF { saveProjectionTIFF = true } } }
     // MARK: workflow state (see EngineModel+Workflow.swift)
     var batch: BatchState?
     /// A title to give the next job that appears (batch entries, named runs, reprocessing).
@@ -133,7 +156,9 @@ struct EngineLocation {
         }
         parser.onAck = { [weak self] n in self?.finishImport(n) }
         parser.onNodeAdded = { [weak self] node in
-            guard let self, node.parent === self.root, node.name.hasPrefix("dStormJob") else { return }
+            guard let self else { return }
+            if node.name == "MaximumImage", self.job(containing: node) == nil { self.applyNamingDefaults() }
+            guard node.parent === self.root, node.name.hasPrefix("dStormJob") else { return }
             self.jobTimes[node.name] = JobTiming(started: Date())
             self.runInfo[node.name] = self.nextRun
             self.nextRun = nil
@@ -150,7 +175,12 @@ struct EngineLocation {
             }
         }
         parser.onValueChanged = { [weak self] node in
-            guard let self, node.type == "ProgressEntry", let job = self.job(containing: node),
+            guard let self else { return }
+            if self.job(containing: node) == nil, node.name == "Basename" || node.name.hasSuffix("Resolution") {
+                self.applyNamingDefaults()
+                return
+            }
+            guard node.type == "ProgressEntry", let job = self.job(containing: node),
                   self.jobTimes[job.name]?.finished == nil, self.isFinished(job) else { return }
             self.jobTimes[job.name]?.finished = Date()
         }
@@ -210,15 +240,29 @@ struct EngineLocation {
         } else {
             send("\(address(node)) in \(attribute) unset")
         }
+        if attribute == "value", node.name == "ToFile", job(containing: node) == nil {
+            let key = node.path.joined(separator: "/")
+            if let value, !value.isEmpty, autoNamed[key] != value {
+                userNamedFiles.insert(key)
+                append(log: "output name typed: \(node.name) = \(value)")
+            } else {
+                userNamedFiles.remove(key)
+            }
+        }
         if attribute == "value", let job = job(containing: node), isFinished(job),
            let output = imageOutput(of: job), node.isDescendant(of: output),
            node.name != "SaveImage", node.name != "ToFile" {
-            if node.name.hasSuffix("Resolution"), let value {
-                rerun(job, changing: node, to: value)
-            } else {
-                noteRebin(of: job)
-            }
+            // A changed resolution is re-localised when the user asks (the
+            // engine re-bins meanwhile); any other display change re-bins only.
+            if node.name.hasSuffix("Resolution") { pendingRelocalise.insert(job.name) }
+            noteRebin(of: job)
         }
+    }
+
+    /// A value set as a naming default: remembered so a later edit by the user can be told apart.
+    func setDefault(_ node: SimparmNode, to value: String) {
+        autoNamed[node.path.joined(separator: "/")] = value
+        set(node, to: value)
     }
 
     /// A display setting (binning, colour scheme, ...) of a finished job changed.
@@ -249,7 +293,7 @@ struct EngineLocation {
     /// -settings.txt it wrote, else the current options), changed by `change`,
     /// under the basename with `tag(stem)` appended. `change` returns false to
     /// call it off.
-    private func rerun(_ job: SimparmNode, tag: @escaping (String) -> String, note: String, change: @escaping (SimparmNode) -> Bool) {
+    func rerun(_ job: SimparmNode, tag: @escaping (String) -> String, note: String, change: @escaping (SimparmNode) -> Bool) {
         let info = runInfo[job.name] ?? RunInfo()
         let apply: () -> Void = { [weak self] in
             guard let self, let config = self.config else { return }
@@ -265,6 +309,7 @@ struct EngineLocation {
                     if let v = n.value, v.hasPrefix(stem) { self.set(n, to: "") }
                 }
             }
+            self.applyNamingDefaults()
             self.append(log: "re-running \(self.title(of: job)) with \(note)")
             self.run()
         }
@@ -312,7 +357,7 @@ struct EngineLocation {
     /// to a basename change.
     func outputStem(of job: SimparmNode) -> String? {
         if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
-            return (image as NSString).deletingPathExtension
+            return EngineModel.baseStem(ofOutput: image)
         }
         if let b = runInfo[job.name]?.basename, !b.isEmpty { return EngineModel.stem(of: b) }
         return nil
@@ -362,8 +407,12 @@ struct EngineLocation {
     /// "-roi2", "-roi3", ... so earlier region runs are kept).
     func rerunOnROI(_ job: SimparmNode) {
         guard let roi = rois[job.name], let nm = nmPerPixel(of: job) else { return }
+        rerun(job, onRegionNm: CGRect(x: roi.minX * nm.width, y: roi.minY * nm.height, width: roi.width * nm.width, height: roi.height * nm.height))
+    }
+
+    func rerun(_ job: SimparmNode, onRegionNm roi: CGRect) {
         let expression = String(format: "posx >= %.0f nm && posx <= %.0f nm && posy >= %.0f nm && posy <= %.0f nm",
-                                roi.minX * nm.width, roi.maxX * nm.width, roi.minY * nm.height, roi.maxY * nm.height)
+                                roi.minX, roi.maxX, roi.minY, roi.maxY)
         let tag: (String) -> String = { stem in
             var n = 1
             while FileManager.default.fileExists(atPath: stem + "-roi" + (n == 1 ? "" : String(n)) + "-settings.txt") { n += 1 }
@@ -417,7 +466,7 @@ struct EngineLocation {
 
     /// An LZW TIFF with the pixel size in the resolution tags and an ImageJ
     /// description, so Fiji opens it calibrated in nanometres.
-    private func writeTIFF(from source: String, to url: URL, nmPerPixel: CGSize?) throws {
+    func writeTIFF(from source: String, to url: URL, nmPerPixel: CGSize?) throws {
         guard let cgSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: source) as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(cgSource, 0, nil),
               let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.tiff.identifier as CFString, 1, nil) else {
@@ -533,6 +582,7 @@ struct EngineLocation {
 
     func run() {
         applyNextJobName()
+        applyNamingDefaults()
         // Two channels on one file is usually a slip when adding a channel.
         let inputs = (config?.descendants(where: { $0.name == "InputFile" }) ?? []).compactMap { $0.value }.filter { !$0.isEmpty }
         if inputs.count > Set(inputs).count, let file = inputs.first(where: { f in inputs.filter { $0 == f }.count > 1 }) {
@@ -606,6 +656,7 @@ struct EngineLocation {
     func stream(of job: SimparmNode) -> LocalizationStream? { streams[job.name] }
 
     func newJob() {
+        userNamedFiles.removeAll()
         if let defaultConfig { loadSettings(from: defaultConfig, announce: false) }
         if let userDefaults = userDefaultsIfPresent() { loadSettings(from: userDefaults, announce: false) }
     }
@@ -697,7 +748,9 @@ struct EngineLocation {
 
     /// The image-display output of a job: the group that owns a SaveImage trigger.
     func imageOutput(of job: SimparmNode) -> SimparmNode? {
+        // The options tree has no SaveImage trigger yet; there the Image output is known by its name.
         job.firstDescendant { $0.child("SaveImage") != nil && $0.child("ToFile") != nil }
+            ?? job.firstDescendant { $0.name == "Image" && $0.child("ToFile") != nil && $0.child("DimensionSelector") != nil }
     }
 
     func progress(of job: SimparmNode) -> SimparmNode? {
@@ -750,6 +803,7 @@ struct EngineLocation {
     private func refreshImages() {
         batchPoll()
         projectionPoll()
+        archivedProjectionPoll()
         for job in jobs {
             streams[job.name]?.poll()
             // A job that was already complete when its tree arrived never reports a progress change.
@@ -757,7 +811,7 @@ struct EngineLocation {
             loadNotes(of: job)
             loadROI(of: job)
             guard let output = imageOutput(of: job), let enginePath = output.child("ToFile")?.value, !enginePath.isEmpty else { continue }
-            let path = imagePathOverride[job.name] ?? enginePath
+            let path = FileManager.default.fileExists(atPath: enginePath) ? enginePath : (imagePathOverride[job.name] ?? enginePath)
             let finished = isFinished(job)
             let current = jobImages[job.name]
             if !finished, let save = output.child("SaveImage") {
@@ -780,7 +834,9 @@ struct EngineLocation {
                 if image != nil, let asked = jobTimes[job.name]?.rebinRequested, modified >= asked {
                     rebinning.remove(job.name)
                 }
+                if image != nil, finished, path == enginePath { outputsFinished.remove(job.name) }
             }
+            if finished, !rebinning.contains(job.name) { finishOutputs(of: job) }
             // Give up waiting for a rebuilt image after a minute.
             if let asked = jobTimes[job.name]?.rebinRequested, Date().timeIntervalSince(asked) > 60 {
                 rebinning.remove(job.name)
@@ -807,5 +863,26 @@ struct EngineLocation {
     func append(log line: String) {
         log.append(line)
         if log.count > 2000 { log.removeFirst(log.count - 2000) }
+        EngineModel.logFile.write(line)
+    }
+
+    /// The same log on disk, for a report after the fact:
+    /// ~/Library/Logs/rapidSTORM/<bundle id>.log, started afresh at each launch.
+    static let logFile = LogFile()
+
+    final class LogFile: @unchecked Sendable {
+        private let handle: FileHandle?
+        let url: URL
+        init() {
+            let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/rapidSTORM")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            url = folder.appendingPathComponent((Bundle.main.bundleIdentifier ?? "rapidSTORM") + ".log")
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+            handle = try? FileHandle(forWritingTo: url)
+        }
+        func write(_ line: String) {
+            let stamp = ISO8601DateFormatter().string(from: Date())
+            handle?.write(Data((stamp + " " + line + "\n").utf8))
+        }
     }
 }

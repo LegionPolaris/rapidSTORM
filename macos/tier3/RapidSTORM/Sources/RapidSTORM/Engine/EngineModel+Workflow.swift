@@ -174,11 +174,11 @@ extension EngineModel {
     /// disk and offers to run again or reprocess.
     func openArchivedJob(at url: URL) {
         var stem = url.path
-        for suffix in ["-settings.txt", "-notes.txt", EngineModel.regionSuffix, "-mip.tif"] where stem.hasSuffix(suffix) {
+        for suffix in ["-settings.txt", "-notes.txt", EngineModel.regionSuffix] where stem.hasSuffix(suffix) {
             stem = String(stem.dropLast(suffix.count))
         }
         if stem == url.path, ["png", "tif", "tiff", "txt"].contains(url.pathExtension.lowercased()) {
-            stem = (stem as NSString).deletingPathExtension
+            stem = EngineModel.baseStem(ofOutput: stem)
         }
         let fm = FileManager.default
         let settings = stem + "-settings.txt"
@@ -187,7 +187,11 @@ extension EngineModel {
             return
         }
         if archived.contains(where: { $0.stem == stem }) { return }
-        let image = [stem + ".png", stem + ".tif", stem + ".tiff", stem + ".jpg"].first { fm.fileExists(atPath: $0) }
+        let folder = (stem as NSString).deletingLastPathComponent, name = (stem as NSString).lastPathComponent
+        let renders = ((try? fm.contentsOfDirectory(atPath: folder)) ?? [])
+            .filter { $0.hasPrefix(name + "_") && $0.contains("_loc.") && ["png", "tif", "tiff"].contains(($0 as NSString).pathExtension.lowercased()) }
+            .sorted().map { (folder as NSString).appendingPathComponent($0) }
+        let image = (renders + [stem + ".png", stem + ".tif", stem + ".tiff", stem + ".jpg"]).first { fm.fileExists(atPath: $0) }
         let table = fm.fileExists(atPath: stem + ".txt") ? stem + ".txt" : nil
         var count: Int? = nil
         if let table, let text = try? String(contentsOfFile: table, encoding: .utf8) {
@@ -327,6 +331,8 @@ extension EngineModel {
         }
         // The job's tree may not carry the output's file entry; the file sits next to the other outputs.
         if let base = outputStem(of: job) {
+            candidates.append(base + "_MIP.tif")
+            candidates.append(base + "_MIP.png")
             candidates.append(EngineModel.stem(of: base) + "-mip.tif")
         }
         return candidates.first { FileManager.default.fileExists(atPath: $0) }
@@ -337,7 +343,9 @@ extension EngineModel {
             guard isFinished(job), let path = projectionPath(of: job), FileManager.default.fileExists(atPath: path) else { continue }
             let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date ?? .distantPast
             if let current = mipImages[job.name], current.path == path, modified <= current.updated { continue }
-            mipImages[job.name] = JobImage(image: NSImage(contentsOfFile: path), path: path, updated: modified)
+            let shown = finishProjection(of: job, path: path)
+            let shownDate = (try? FileManager.default.attributesOfItem(atPath: shown))?[.modificationDate] as? Date ?? modified
+            mipImages[job.name] = JobImage(image: NSImage(contentsOfFile: shown), path: shown, updated: max(modified, shownDate))
         }
     }
 }

@@ -8,6 +8,7 @@ struct OptionsPage: View {
     let config: SimparmNode
     @State private var current: String?
     @State private var target: String?
+    @State private var showStack = false
 
     private var groups: [SimparmNode] { config.children.filter { $0.isGroup && model.hasContent($0) } }
     private var general: [SimparmNode] { config.children.filter { $0.isEntry && $0.name != "Run" && model.isVisible($0) } }
@@ -33,7 +34,16 @@ struct OptionsPage: View {
                 Form {
                     ForEach(groups) { group in
                         Section {
+                            if group.name == "Output" { OutputFilesBox(config: config) }
                             GroupBody(node: group)
+                            if group.name == "Input", let input = config.descendant(named: "InputFile")?.value, !input.isEmpty,
+                               ["tif", "tiff"].contains((input as NSString).pathExtension.lowercased()) {
+                                DisclosureGroup(isExpanded: $showStack) {
+                                    if showStack { StackPreviewView(path: input) }
+                                } label: {
+                                    Text("Preview the stack").fontWeight(.medium)
+                                }
+                            }
                         } header: {
                             SectionHeader(title: group.title)
                         }

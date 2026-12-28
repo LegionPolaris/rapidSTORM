@@ -11,6 +11,7 @@ struct ArchivedJobPage: View {
     @State private var draft = ""
     @State private var saveTask: Task<Void, Never>?
     @State private var showNotes = true
+    @State private var showMIP = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,6 +51,16 @@ struct ArchivedJobPage: View {
                         }
                     } header: {
                         SectionHeader(title: "Result image")
+                    }
+
+                    Section {
+                        DisclosureGroup(isExpanded: $showMIP) {
+                            ProjectionSection(image: model.archivedMIPs[job.stem], key: job.stem, title: job.title,
+                                              roi: .constant(nil), nmPerPixel: nil,
+                                              build: { model.buildProjection(ofArchived: job) })
+                        } label: {
+                            Text("Maximum intensity projection").fontWeight(.medium)
+                        }
                     }
 
                     Section {
@@ -105,6 +116,7 @@ struct ArchivedJobPage: View {
         }
         .navigationTitle(job.title)
         .onAppear {
+            model.archivedProjectionPoll()
             image = job.image.flatMap { NSImage(contentsOfFile: $0) }
             draft = model.archivedNotes[job.stem] ?? ""
         }

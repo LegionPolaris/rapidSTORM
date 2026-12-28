@@ -27,6 +27,13 @@ import Observation
     func attr(_ key: String) -> String? { attributes[key] ?? nil }
     var desc: String { attr("desc") ?? "" }
     var help: String { attr("help") ?? "" }
+    /// The help cut to its first sentence, for tooltips; the full text is in the ⓘ popover.
+    var hint: String {
+        let text = help.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let end = text.range(of: #"[.!?](\s|$)"#, options: .regularExpression) else { return text }
+        let first = String(text[..<end.lowerBound]) + "."
+        return first.count < text.count - 1 ? first + " (ⓘ for more)" : first
+    }
     var viewable: Bool { attr("viewable") != "false" }
     var editable: Bool { attr("editable") != "false" }
     var userLevel: Int { Int(attr("userLevel") ?? "10") ?? 10 }

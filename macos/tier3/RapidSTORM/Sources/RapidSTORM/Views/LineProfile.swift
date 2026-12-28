@@ -136,22 +136,45 @@ struct LineProfile {
     var profile: LineProfile?
     var nmPerPixel: CGSize?
     var title = "Plot"
+    /// The region of interest; the profile covers only the part of the line inside it.
+    var roi: CGRect?
+    /// Whether the region cut the line short.
+    var clipped = false
 
-    func follow(image: NSImage, line: (CGPoint, CGPoint), nmPerPixel: CGSize?) {
+    func follow(image: NSImage, line: (CGPoint, CGPoint), nmPerPixel: CGSize?, roi: CGRect?) {
         self.image = image
         self.line = line
         self.nmPerPixel = nmPerPixel
+        self.roi = roi
         if live { recompute() }
     }
 
     func recompute() {
         guard let image, let line else { profile = nil; return }
-        profile = LineProfile.sample(image, from: line.0, to: line.1, width: width, channel: channel)
+        let segment = ProfilePlotModel.clip(line, to: roi)
+        clipped = segment.map { $0.0 != line.0 || $0.1 != line.1 } ?? true
+        guard let segment else { profile = nil; return }
+        profile = LineProfile.sample(image, from: segment.0, to: segment.1, width: width, channel: channel)
+    }
+
+    /// The part of a line inside a rectangle (Liang–Barsky), or nil when none is.
+    static func clip(_ line: (CGPoint, CGPoint), to rect: CGRect?) -> (CGPoint, CGPoint)? {
+        guard let rect else { return line }
+        let dx = line.1.x - line.0.x, dy = line.1.y - line.0.y
+        var t0 = 0.0, t1 = 1.0
+        for (p, q) in [(-dx, line.0.x - rect.minX), (dx, rect.maxX - line.0.x), (-dy, line.0.y - rect.minY), (dy, rect.maxY - line.0.y)] {
+            if p == 0 { if q < 0 { return nil } else { continue } }
+            let t = q / p
+            if p < 0 { t0 = max(t0, t) } else { t1 = min(t1, t) }
+            if t0 > t1 { return nil }
+        }
+        return (CGPoint(x: line.0.x + t0 * dx, y: line.0.y + t0 * dy), CGPoint(x: line.0.x + t1 * dx, y: line.0.y + t1 * dy))
     }
 
     var lengthText: String {
         guard let line else { return "" }
-        let px = hypot(line.1.x - line.0.x, line.1.y - line.0.y)
+        let segment = ProfilePlotModel.clip(line, to: roi) ?? line
+        let px = hypot(segment.1.x - segment.0.x, segment.1.y - segment.0.y)
         if let nm = nmPerPixel { return String(format: "%.0f px (%.2f µm)", px, px * nm.width / 1000) }
         return String(format: "%.0f px", px)
     }
@@ -165,6 +188,7 @@ struct LineProfileView: View {
     let nmPerPixel: CGSize?
     let plot: ProfilePlotModel
     let title: String
+    var roi: CGRect? = nil
 
     var body: some View {
         @Bindable var plot = plot
@@ -172,11 +196,10 @@ struct LineProfileView: View {
             if let profile = plot.profile {
                 ProfileChart(profile: profile, nmPerPixel: nmPerPixel, compact: true)
                     .frame(height: 150)
-                Text("\(profile.samples.count) samples over \(plot.lengthText); min \(Int(profile.minValue)), max \(Int(profile.maxValue)), mean \(Int(profile.meanValue))")
+                Text("\(profile.samples.count) samples over \(plot.lengthText)\(plot.clipped ? " inside the ROI" : ""); min \(Int(profile.minValue)), max \(Int(profile.maxValue)), mean \(Int(profile.meanValue))")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
-                    Stepper("Width \(plot.width) px", value: $plot.width, in: 1...500)
-                        .help("Average the profile across this many pixels either side of the line, as Fiji's line width does")
+                    WidthSlider(width: $plot.width)
                     Picker("Channel", selection: $plot.channel) {
                         ForEach(ProfileChannel.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -189,15 +212,17 @@ struct LineProfileView: View {
                         .help("Open the profile in its own window, with the list of values")
                 }
                 .controlSize(.small)
+            } else if plot.clipped {
+                Text("The line lies outside the region of interest").foregroundStyle(.secondary)
             } else {
                 Text("Could not read the image pixels").foregroundStyle(.secondary)
             }
         }
-        .onChange(of: [line.0.x, line.0.y, line.1.x, line.1.y], initial: true) { _, _ in
+        .onChange(of: [line.0.x, line.0.y, line.1.x, line.1.y, roi?.minX ?? -1, roi?.minY ?? -1, roi?.width ?? -1, roi?.height ?? -1], initial: true) { _, _ in
             plot.title = title
-            plot.follow(image: image, line: line, nmPerPixel: nmPerPixel)
+            plot.follow(image: image, line: line, nmPerPixel: nmPerPixel, roi: roi)
         }
-        .onChange(of: image) { _, now in plot.follow(image: now, line: line, nmPerPixel: nmPerPixel) }
+        .onChange(of: image) { _, now in plot.follow(image: now, line: line, nmPerPixel: nmPerPixel, roi: roi) }
         .onChange(of: plot.width) { _, _ in plot.recompute() }
         .onChange(of: plot.channel) { _, _ in plot.recompute() }
     }
@@ -205,6 +230,21 @@ struct LineProfileView: View {
     private func copy(_ profile: LineProfile) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(profile.table(nmPerPixel: nmPerPixel, separator: "\t"), forType: .string)
+    }
+}
+
+/// The averaging width as a slider with its value, 1–100 px.
+struct WidthSlider: View {
+    @Binding var width: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Width")
+            Slider(value: Binding(get: { Double(width) }, set: { width = Int($0.rounded()) }), in: 1...100)
+                .frame(width: 120)
+            Text("\(width) px").monospacedDigit().frame(width: 44, alignment: .leading)
+        }
+        .help("Average the profile across this many pixels across the line, as Fiji's line width does")
     }
 }
 
@@ -218,6 +258,7 @@ struct ProfileChart: View {
 
     var body: some View {
         let top = niceCeiling(profile.maxValue)
+        let bottom = compact ? 0 : niceFloor(profile.minValue, below: top)
         Chart(profile.samples) { s in
             LineMark(x: .value("Distance", distance(s.distance)), y: .value("Gray Value", s.value))
                 .foregroundStyle(.black)
@@ -225,7 +266,8 @@ struct ProfileChart: View {
         }
         .chartXAxisLabel(inMicrons ? "Distance (µm)" : "Distance (pixels)", alignment: .center)
         .chartYAxisLabel("Gray Value", position: .leading, alignment: .center)
-        .chartYScale(domain: 0...top)
+        .chartYScale(domain: bottom...top)
+        .chartXScale(domain: 0...max(distance(profile.samples.last?.distance ?? 1), 1e-6))
         .chartXAxis {
             AxisMarks(position: .bottom, values: .automatic(desiredCount: compact ? 5 : 8)) {
                 AxisGridLine().foregroundStyle(Color.gray.opacity(0.3))
@@ -251,6 +293,15 @@ struct ProfileChart: View {
         return px
     }
 
+    /// A round lower bound a little below the data (0 when the data starts near 0).
+    private func niceFloor(_ v: Double, below top: Double) -> Double {
+        guard v > 0, top > v else { return 0 }
+        let span = top - v
+        guard v > span * 0.25 else { return 0 }
+        let magnitude = pow(10, floor(log10(max(span, 1))))
+        return max(floor((v - span * 0.04) / magnitude) * magnitude, 0)
+    }
+
     /// A round upper bound a little above the data, so peaks do not touch the frame.
     private func niceCeiling(_ v: Double) -> Double {
         guard v > 0 else { return 1 }
@@ -274,14 +325,14 @@ struct ProfilePlotWindow: View {
                 HStack(spacing: 12) {
                     Text(String(format: "n=%d  min=%.0f  max=%.0f  mean=%.1f", profile.samples.count, profile.minValue, profile.maxValue, profile.meanValue))
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    Text("length \(plot.lengthText), width \(profile.width) px, \(profile.channel.rawValue.lowercased())")
+                    Text("length \(plot.lengthText)\(plot.clipped ? " inside the ROI" : ""), width \(profile.width) px, \(profile.channel.rawValue.lowercased())")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 HSplitView {
                     ProfileChart(profile: profile, nmPerPixel: plot.nmPerPixel, inMicrons: inMicrons && plot.nmPerPixel != nil)
-                        .frame(minWidth: 420, minHeight: 300)
+                        .frame(minWidth: 560, minHeight: 420)
                     if showList {
                         ProfileList(profile: profile, nmPerPixel: plot.nmPerPixel)
                             .frame(minWidth: plot.nmPerPixel == nil ? 200 : 290, idealWidth: 300)
@@ -290,7 +341,7 @@ struct ProfilePlotWindow: View {
             } else {
                 ContentUnavailableView("No profile", systemImage: "chart.xyaxis.line",
                                        description: Text("Draw a line on the result image with the line tool."))
-                    .frame(minWidth: 640, minHeight: 300)
+                    .frame(minWidth: 640, minHeight: 420)
             }
             Divider()
             HStack(spacing: 8) {
@@ -301,8 +352,7 @@ struct ProfilePlotWindow: View {
                 Button("Save…") { save() }.disabled(plot.profile == nil)
                     .help("Save the values as a CSV file")
                 Divider().frame(height: 16)
-                Stepper("Width \(plot.width) px", value: $plot.width, in: 1...500)
-                    .help("Average across this many pixels either side of the line")
+                WidthSlider(width: $plot.width)
                 Picker("", selection: $plot.channel) {
                     ForEach(ProfileChannel.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -368,7 +418,7 @@ struct ProfileList: View {
         let window = NSWindow(contentViewController: host)
         window.title = "Plot of \(title)"
         window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-        window.setContentSize(NSSize(width: 800, height: 480))
+        window.setContentSize(NSSize(width: 880, height: 660))
         window.center()
         window.isReleasedWhenClosed = false
         windows[key] = window

@@ -15,6 +15,7 @@ struct ZoomableImageView: View {
     var onRerunROI: (() -> Void)? = nil
     /// Names the profile plot window ("Plot of <title>").
     var plotTitle = "image"
+    var height: CGFloat = 560
     @State private var controller = ZoomController()
     @State private var plot = ProfilePlotModel()
     @State private var zoom: CGFloat = 1
@@ -24,9 +25,10 @@ struct ZoomableImageView: View {
     var body: some View {
         VStack(spacing: 6) {
             ZoomableImageCanvas(image: image, controller: controller, zoom: $zoom,
-                                roi: roi ?? .constant(nil), line: $line, tool: roi == nil && tool == .roi ? .pan : tool)
+                                roi: roi ?? .constant(nil), line: $line, tool: roi == nil && tool == .roi ? .pan : tool,
+                                lineWidth: plot.width)
                 .frame(maxWidth: .infinity)
-                .frame(height: 560)
+                .frame(height: height)
                 .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             HStack(spacing: 8) {
@@ -55,7 +57,7 @@ struct ZoomableImageView: View {
                 Picker("Tool", selection: $tool) {
                     Image(systemName: "hand.draw").tag(CanvasTool.pan).help("Drag to pan")
                     if roi != nil { Image(systemName: "rectangle.dashed").tag(CanvasTool.roi).help("Drag to draw a region of interest") }
-                    Image(systemName: "line.diagonal").tag(CanvasTool.line).help("Drag to draw a line and read its brightness profile")
+                    Image(systemName: "line.diagonal").tag(CanvasTool.line).help("Drag to draw a profile line; drag its ends to move them")
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -77,7 +79,7 @@ struct ZoomableImageView: View {
             }
             .controlSize(.small)
             if let line {
-                LineProfileView(image: image, line: line, nmPerPixel: nmPerPixel, plot: plot, title: plotTitle)
+                LineProfileView(image: image, line: line, nmPerPixel: nmPerPixel, plot: plot, title: plotTitle, roi: roi?.wrappedValue)
             }
         }
     }
@@ -137,6 +139,7 @@ struct ZoomableImageCanvas: NSViewRepresentable {
     @Binding var roi: CGRect?
     @Binding var line: (CGPoint, CGPoint)?
     var tool: CanvasTool
+    var lineWidth = 1
 
     func makeNSView(context: Context) -> NSScrollView {
         let canvas = ImageCanvas()
@@ -167,6 +170,7 @@ struct ZoomableImageCanvas: NSViewRepresentable {
         if canvas.roi != roi { canvas.roi = roi }
         if canvas.line?.0 != line?.0 || canvas.line?.1 != line?.1 { canvas.line = line }
         canvas.tool = tool
+        if canvas.lineWidth != lineWidth { canvas.lineWidth = lineWidth }
         if context.coordinator.needsInitialFit || changedSize {
             context.coordinator.needsInitialFit = false
             (sv as? FittingScrollView)?.fitWhenLaidOut()
@@ -243,6 +247,8 @@ final class ImageCanvas: NSView {
     /// In image pixels, origin top left (the view is flipped, so view = pixel coordinates).
     var roi: CGRect? { didSet { needsDisplay = true } }
     var line: (CGPoint, CGPoint)? { didSet { needsDisplay = true } }
+    /// Pixels averaged across the profile line, drawn as a band.
+    var lineWidth = 1 { didSet { needsDisplay = true } }
     var tool: CanvasTool = .pan { didSet { if tool != oldValue { window?.invalidateCursorRects(for: self) } } }
     var onROIChanged: ((CGRect?) -> Void)?
     var onLineChanged: (((CGPoint, CGPoint)?) -> Void)?
@@ -292,6 +298,16 @@ final class ImageCanvas: NSView {
 
     private func drawLine(_ line: (CGPoint, CGPoint)) {
         let magnification = enclosingScrollView?.magnification ?? 1
+        if lineWidth > 1 {
+            // The band the profile averages over, as Fiji draws a wide line.
+            let band = NSBezierPath()
+            band.move(to: line.0)
+            band.line(to: line.1)
+            band.lineWidth = CGFloat(lineWidth)
+            band.lineCapStyle = .butt
+            NSColor.systemCyan.withAlphaComponent(0.25).setStroke()
+            band.stroke()
+        }
         let path = NSBezierPath()
         path.move(to: line.0)
         path.line(to: line.1)
@@ -301,11 +317,73 @@ final class ImageCanvas: NSView {
         NSColor.systemCyan.setStroke()
         path.lineWidth = 1 / magnification
         path.stroke()
-        let r = 3 / magnification
-        NSColor.systemCyan.setFill()
+        // End handles: filled when the line tool is on, so they read as draggable.
+        let r = (tool == .line ? 4.5 : 3) / magnification
         for p in [line.0, line.1] {
-            NSBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
+            let dot = NSBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+            NSColor.white.setFill()
+            dot.fill()
+            NSColor.systemCyan.setStroke()
+            dot.lineWidth = 1.5 / magnification
+            dot.stroke()
         }
+    }
+
+    /// Which end of the line, if any, a point in view coordinates is on.
+    private func endpoint(at p: NSPoint) -> Int? {
+        guard let line else { return nil }
+        let grab = 8 / (enclosingScrollView?.magnification ?? 1)
+        if hypot(p.x - line.0.x, p.y - line.0.y) <= grab { return 0 }
+        if hypot(p.x - line.1.x, p.y - line.1.y) <= grab { return 1 }
+        return nil
+    }
+
+    /// Whether a point lies on the line's body (between the ends).
+    private func onLineBody(_ p: NSPoint) -> Bool {
+        guard let line else { return false }
+        let grab = 6 / (enclosingScrollView?.magnification ?? 1)
+        let dx = line.1.x - line.0.x, dy = line.1.y - line.0.y
+        let len2 = dx * dx + dy * dy
+        guard len2 > 0 else { return false }
+        let t = ((p.x - line.0.x) * dx + (p.y - line.0.y) * dy) / len2
+        guard t > 0.05, t < 0.95 else { return false }
+        let fx = line.0.x + t * dx, fy = line.0.y + t * dy
+        return hypot(p.x - fx, p.y - fy) <= grab
+    }
+
+    /// Drag one end of the line, or the whole line, to a new place.
+    private func moveLine(from event: NSEvent, end: Int?) {
+        guard var current = line else { return }
+        var last = clamp(convert(event.locationInWindow, from: nil))
+        while let e = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), e.type == .leftMouseDragged {
+            let p = clamp(convert(e.locationInWindow, from: nil))
+            if let end {
+                if end == 0 { current.0 = p } else { current.1 = p }
+            } else {
+                let d = NSPoint(x: p.x - last.x, y: p.y - last.y)
+                current.0 = clamp(NSPoint(x: current.0.x + d.x, y: current.0.y + d.y))
+                current.1 = clamp(NSPoint(x: current.1.x + d.x, y: current.1.y + d.y))
+            }
+            last = p
+            line = current
+            onLineChanged?(line)
+        }
+        line = current
+        onLineChanged?(line)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        if endpoint(at: p) != nil { NSCursor.pointingHand.set() }
+        else if tool == .line, onLineBody(p) { NSCursor.openHand.set() }
+        else if tool != .pan { NSCursor.crosshair.set() }
+        else { NSCursor.arrow.set() }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
 
     /// A click on the picture acts at once, even when the window is behind
@@ -316,6 +394,16 @@ final class ImageCanvas: NSView {
         guard let sv = enclosingScrollView else { return }
         if event.clickCount == 2 {
             if abs(sv.magnification - 1) < 0.01 { sv.magnify(toFit: bounds) } else { sv.setMagnification(1, centeredAt: convert(event.locationInWindow, from: nil)) }
+            return
+        }
+        let here = convert(event.locationInWindow, from: nil)
+        // An end of the profile line can be picked up with any tool; its body with the line tool.
+        if let end = endpoint(at: here) {
+            moveLine(from: event, end: end)
+            return
+        }
+        if tool == .line, onLineBody(here) {
+            moveLine(from: event, end: nil)
             return
         }
         if tool == .roi || (tool == .pan && event.modifierFlags.contains(.shift)) {
