@@ -200,15 +200,20 @@ struct LineProfileView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: Spacing.controls) {
                     WidthSlider(width: $plot.width)
-                    Picker("Channel", selection: $plot.channel) {
+                    // Label and picker apart, so the form does not spread them over the row.
+                    Text("Channel").foregroundStyle(.secondary)
+                    Picker("", selection: $plot.channel) {
                         ForEach(ProfileChannel.allCases) { Text($0.rawValue).tag($0) }
                     }
+                    .labelsHidden()
                     .fixedSize()
                     .help("Which colour channel of the result image to read; Mean averages red, green and blue")
                     Spacer()
                     Button("Copy Values") { copy(profile) }
+                        .fixedSize()
                         .help("Copy the profile as tab-separated text for a spreadsheet")
                     Button("Plot…") { ProfilePlotWindows.shared.show(plot, title: title) }
+                        .fixedSize()
                         .help("Open the profile in its own window, with the list of values")
                 }
                 .controlSize(.small)

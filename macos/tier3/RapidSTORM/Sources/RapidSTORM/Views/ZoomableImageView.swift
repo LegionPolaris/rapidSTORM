@@ -52,6 +52,7 @@ struct ZoomableImageView: View {
                         .help("One image pixel per point")
                 }
                 .controlSize(.small)
+                .fixedSize()
             }
             HStack(spacing: Spacing.controls) {
                 Picker("Tool", selection: $tool) {
