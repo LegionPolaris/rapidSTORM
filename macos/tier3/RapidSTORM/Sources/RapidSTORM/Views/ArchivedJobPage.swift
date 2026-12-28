@@ -1,81 +1,108 @@
 import AppKit
 import SwiftUI
 
-/// A job opened from its files: the result image with the same tools as a
-/// live job, its notes, and buttons to run it again or reprocess it.
+/// A job opened from its files, in the same layout as a live job: the
+/// result image with the same tools, its notes, and a column with its count
+/// and the buttons to run it again or reprocess it.
 struct ArchivedJobPage: View {
     @Environment(EngineModel.self) private var model
     let job: EngineModel.ArchivedJob
     @State private var image: NSImage?
     @State private var draft = ""
     @State private var saveTask: Task<Void, Never>?
+    @State private var showNotes = true
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 24) {
-                    Stat(title: "Localizations", value: job.count.map { "\($0)" } ?? "–")
-                    Stat(title: "State", value: "Opened from disk")
-                    Spacer()
-                }
-                LabeledContent("Settings") {
-                    Text(job.settings).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                }
-            } header: {
-                Label(job.title, systemImage: "folder")
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "folder").foregroundStyle(.secondary)
+                Text(job.title).font(.headline).lineLimit(1)
+                Spacer()
+                Text("Opened from disk").font(.callout).foregroundStyle(.secondary)
             }
-
-            Section("Result image") {
-                if let image {
-                    ZoomableImageView(image: image,
-                                      roi: Binding(get: { model.archivedROIs[job.stem] }, set: { model.setArchivedROI($0, of: job) }),
-                                      nmPerPixel: nmPerPixel,
-                                      plotTitle: job.title)
-                    HStack {
-                        Text(job.image ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Button("Open in Preview") { if let p = job.image { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            Divider()
+            HStack(spacing: 0) {
+                Form {
+                    Section {
+                        if let image {
+                            ZoomableImageView(image: image,
+                                              roi: Binding(get: { model.archivedROIs[job.stem] }, set: { model.setArchivedROI($0, of: job) }),
+                                              nmPerPixel: nmPerPixel,
+                                              plotTitle: job.title)
+                            HStack {
+                                Text(job.image ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Button("Open in Preview") { if let p = job.image { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } }
+                                    .controlSize(.small)
+                            }
+                        } else {
+                            HStack {
+                                Spacer()
+                                VStack(spacing: 8) {
+                                    Image(systemName: "photo").font(.largeTitle).foregroundStyle(.tertiary)
+                                    Text(job.image == nil ? "No result image next to the settings file" : "Could not read the image").foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .frame(height: 220)
+                        }
+                    } header: {
+                        SectionHeader(title: "Result image")
                     }
-                } else {
-                    Text(job.image == nil ? "No result image next to the settings file" : "Could not read the image").foregroundStyle(.secondary)
-                }
-            }
 
-            Section {
-                TextEditor(text: $draft)
-                    .font(.body)
-                    .frame(minHeight: 60, maxHeight: 160)
-                    .scrollContentBackground(.hidden)
-                    .onChange(of: draft) { _, now in
-                        guard now != (model.archivedNotes[job.stem] ?? "") else { return }
-                        saveTask?.cancel()
-                        saveTask = Task { @MainActor in
-                            try? await Task.sleep(for: .milliseconds(600))
-                            guard !Task.isCancelled else { return }
-                            model.setArchivedNotes(now, of: job)
-                            saveTask = nil
+                    Section {
+                        DisclosureGroup(isExpanded: $showNotes) {
+                            TextEditor(text: $draft)
+                                .font(.body)
+                                .frame(minHeight: 60, maxHeight: 160)
+                                .scrollContentBackground(.hidden)
+                                .onChange(of: draft) { _, now in
+                                    guard now != (model.archivedNotes[job.stem] ?? "") else { return }
+                                    saveTask?.cancel()
+                                    saveTask = Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(600))
+                                        guard !Task.isCancelled else { return }
+                                        model.setArchivedNotes(now, of: job)
+                                        saveTask = nil
+                                    }
+                                }
+                            Text("Kept in \((job.stem as NSString).lastPathComponent)-notes.txt next to the results.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } label: {
+                            Text("Notes").fontWeight(.medium)
                         }
                     }
-            } header: {
-                Text("Notes")
-            } footer: {
-                Text("Kept in \((job.stem as NSString).lastPathComponent)-notes.txt next to the results.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section("Run") {
-                HStack {
-                    Button("Run Again") { model.runAgain(job) }
-                        .help("Load the saved settings and run the localization again as a new job")
-                    Button("Reprocess Localizations") { model.reprocess(job) }
-                        .disabled(job.table == nil)
-                        .help("Feed the saved localizations through the outputs again (new image, filters) without fitting")
-                    Spacer()
-                    Button("Close") { model.closeArchivedJob(job) }
                 }
+                .formStyle(.grouped)
+                Divider()
+                VStack(alignment: .leading, spacing: 16) {
+                    Stat(title: "Localizations", value: job.count.map { "\($0)" } ?? "–")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Settings").font(.caption).foregroundStyle(.secondary)
+                        Text((job.settings as NSString).lastPathComponent).font(.callout).lineLimit(3).help(job.settings)
+                    }
+                    if let table = job.table {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Localizations file").font(.caption).foregroundStyle(.secondary)
+                            Text((table as NSString).lastPathComponent).font(.callout).lineLimit(3).help(table)
+                        }
+                    }
+                    Divider()
+                    VStack(spacing: 6) {
+                        Button { model.runAgain(job) } label: { Text("Run Again").frame(maxWidth: .infinity) }
+                            .help("Load the saved settings and run the localization again as a new job")
+                        Button { model.reprocess(job) } label: { Text("Reprocess Localizations").frame(maxWidth: .infinity) }
+                            .disabled(job.table == nil)
+                            .help("Feed the saved localizations through the outputs again (new image, filters) without fitting")
+                    }
+                    Spacer()
+                }
+                .padding(14)
+                .frame(width: 230)
             }
         }
-        .formStyle(.grouped)
         .navigationTitle(job.title)
         .onAppear {
             image = job.image.flatMap { NSImage(contentsOfFile: $0) }

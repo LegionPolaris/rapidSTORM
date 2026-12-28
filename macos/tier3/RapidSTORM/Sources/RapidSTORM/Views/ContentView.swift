@@ -1,9 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// What the window shows: one of the tabs across its top.
 enum SidebarItem: Hashable {
-    case section(String)
-    case general
+    case options
     case gallery
     case job(String)
     case archived(String)
@@ -11,21 +11,15 @@ enum SidebarItem: Hashable {
 
 struct ContentView: View {
     @Environment(EngineModel.self) private var model
-    @State private var selection: SidebarItem?
+    @State private var selection: SidebarItem = .options
     @State private var dropTargeted = false
     @State private var renameDraft = ""
-    @State private var renameFiles = false
-
-    private var sectionNames: String {
-        (model.config?.children.map(\.name) ?? []).joined(separator: ",")
-    }
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView {
-            SidebarView(selection: $selection)
-                .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 320)
-        } detail: {
+        VStack(spacing: 0) {
+            TabStrip(selection: $selection)
+            Divider()
             DetailView(selection: selection, onSelect: { selection = $0 })
         }
         .toolbar {
@@ -60,13 +54,7 @@ struct ContentView: View {
             }
             Button("Cancel", role: .cancel) { model.jobToRename = nil }
         } message: {
-            Text("\"Rename Job\" changes the name in the sidebar and window titles. \"Rename Job and Files\" also renames the finished job's output files to the new name (same folder, same endings).")
-        }
-        .onChange(of: sectionNames, initial: true) { _, _ in
-            if case .section(let name) = selection, model.config?.child(name) != nil { return }
-            if selection == nil || isSectionSelection, let first = model.config?.children.first(where: { $0.isGroup }) {
-                selection = .section(first.name)
-            }
+            Text("\"Rename Job\" changes the name on the tab and in window titles. \"Rename Job and Files\" also renames the finished job's output files to the new name (same folder, same endings).")
         }
         .onChange(of: selection) { _, now in
             if case .job(let name) = now { model.focusedJobName = name } else { model.focusedJobName = nil }
@@ -94,17 +82,13 @@ struct ContentView: View {
             }
         }
         .onChange(of: model.jobs.map(\.name)) { old, new in
-            // A new job gets the focus, as its tab did in the old interface.
+            // A new job gets its own tab and the focus, as in the classic window.
             if let added = new.first(where: { !old.contains($0) }) { selection = .job(added) }
+            if case .job(let name) = selection, !new.contains(name) { selection = .options }
         }
         .onChange(of: model.archived.map(\.stem)) { old, new in
             if let added = new.first(where: { !old.contains($0) }) { selection = .archived(added) }
-            if case .archived(let stem) = selection, !new.contains(stem) {
-                selection = model.config?.children.first(where: { $0.isGroup }).map { .section($0.name) }
-            }
-            if case .job(let name) = selection, !new.contains(name) {
-                selection = model.config?.children.first(where: { $0.isGroup }).map { .section($0.name) }
-            }
+            if case .archived(let stem) = selection, !new.contains(stem) { selection = .options }
         }
         .alert(model.alerts.first?.title ?? "", isPresented: Binding(
             get: { !model.alerts.isEmpty },
@@ -114,11 +98,6 @@ struct ContentView: View {
         } message: {
             Text(model.alerts.first?.message ?? "")
         }
-    }
-
-    private var isSectionSelection: Bool {
-        if case .section = selection { return true }
-        return false
     }
 }
 
@@ -155,91 +134,133 @@ struct StatusBadge: View {
     }
 }
 
-struct SidebarView: View {
+/// The tabs across the top of the window, as in the classic front end: the
+/// job options, one tab per job (closable), and all jobs at a glance.
+struct TabStrip: View {
     @Environment(EngineModel.self) private var model
-    @Binding var selection: SidebarItem?
+    @Binding var selection: SidebarItem
 
     var body: some View {
-        List(selection: $selection) {
-            Section("Job options") {
-                ForEach(sections) { node in
-                    Label(node.title, systemImage: icon(for: node.name))
-                        .tag(SidebarItem.section(node.name))
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .bottom, spacing: 2) {
+                TabButton(selected: selection == .options, action: { selection = .options }) {
+                    Label("Job options", systemImage: "slider.horizontal.3")
                 }
-                if hasGeneral {
-                    Label("General", systemImage: "gearshape").tag(SidebarItem.general)
-                }
-            }
-            Section("Jobs") {
-                if model.jobs.isEmpty {
-                    Text("No jobs yet").foregroundStyle(.secondary)
-                } else {
-                    Label("All jobs", systemImage: "square.grid.2x2").tag(SidebarItem.gallery)
-                }
+                .help("The options of the next job: input, engine and outputs")
                 ForEach(model.jobs) { job in
-                    JobSidebarRow(job: job).tag(SidebarItem.job(job.name))
+                    TabButton(selected: selection == .job(job.name),
+                              action: { selection = .job(job.name) },
+                              close: { model.close(job) },
+                              closeHelp: model.isFinished(job) ? "Close this job" : "Stop and close this job") {
+                        JobTabLabel(job: job)
+                    }
+                    .contextMenu {
+                        Button("Rename…") { model.jobToRename = job.name }
+                        Button("Open in New Window") { JobWindows.shared.open(job, model: model) }
+                        if model.isFinished(job) {
+                            Button("Close Job") { model.close(job) }
+                        } else {
+                            Button("Stop Computation") { model.stop(job) }
+                        }
+                    }
                 }
                 ForEach(model.archived) { job in
-                    HStack {
-                        Label(job.title, systemImage: "folder").lineLimit(1)
-                        Spacer()
-                        if let n = job.count { Text("\(n)").font(.caption).monospacedDigit().foregroundStyle(.secondary) }
+                    TabButton(selected: selection == .archived(job.stem),
+                              action: { selection = .archived(job.stem) },
+                              close: { model.closeArchivedJob(job) },
+                              closeHelp: "Close this job") {
+                        HStack(spacing: 6) {
+                            Image(systemName: "folder").foregroundStyle(.secondary)
+                            Text(job.title)
+                            if let n = job.count { Text("\(n)").font(.caption).monospacedDigit().foregroundStyle(.secondary) }
+                        }
                     }
-                    .tag(SidebarItem.archived(job.stem))
                     .contextMenu {
                         Button("Run Again") { model.runAgain(job) }
                         Button("Reprocess Localizations") { model.reprocess(job) }.disabled(job.table == nil)
                         Button("Close") { model.closeArchivedJob(job) }
                     }
                 }
+                TabButton(selected: selection == .gallery, action: { selection = .gallery }) {
+                    Label("All jobs", systemImage: "square.grid.2x2")
+                }
+                .help("Every job's result image at a glance")
             }
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
         }
-        .listStyle(.sidebar)
-    }
-
-    private var sections: [SimparmNode] {
-        model.config?.children.filter { $0.isGroup && model.hasContent($0) } ?? []
-    }
-
-    private var hasGeneral: Bool {
-        model.config?.children.contains { $0.isEntry && $0.name != "Run" && model.isVisible($0) } ?? false
-    }
-
-    private func icon(for name: String) -> String {
-        switch name {
-        case "Input": return "tray.and.arrow.down"
-        case "Engine": return "cpu"
-        case "Output": return "square.and.arrow.up"
-        default: return "folder"
-        }
+        .background(Color(nsColor: .underPageBackgroundColor))
     }
 }
 
-struct JobSidebarRow: View {
+/// One tab: a rounded top, filled when selected, with an optional close mark.
+struct TabButton<Content: View>: View {
+    let selected: Bool
+    let action: () -> Void
+    var close: (() -> Void)? = nil
+    var closeHelp = "Close"
+    @ViewBuilder let content: Content
+    @State private var hovering = false
+
+    private var shape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 6)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: action) {
+                content
+                    .lineLimit(1)
+                    .font(.callout)
+                    .fontWeight(selected ? .semibold : .regular)
+                    .padding(.leading, 12)
+                    .padding(.trailing, close == nil ? 12 : 2)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if let close {
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .opacity(hovering || selected ? 1 : 0.35)
+                .padding(.trailing, 6)
+                .help(closeHelp)
+            }
+        }
+        .background {
+            if selected {
+                shape.fill(Color(nsColor: .windowBackgroundColor))
+                shape.strokeBorder(.quaternary)
+            } else if hovering {
+                shape.fill(.quaternary.opacity(0.5))
+            }
+        }
+        .onHover { hovering = $0 }
+    }
+}
+
+/// A job's tab: state dot, name, notes mark and count.
+struct JobTabLabel: View {
     @Environment(EngineModel.self) private var model
     let job: SimparmNode
 
     var body: some View {
         let finished = model.isFinished(job)
-        HStack {
-            Label(model.title(of: job), systemImage: finished ? "checkmark.circle.fill" : "circle.dotted")
-                .foregroundStyle(finished ? Color.green : Color.accentColor)
-                .lineLimit(1)
-            Spacer()
+        HStack(spacing: 6) {
+            Circle().fill(finished ? Color.green : Color.orange).frame(width: 8, height: 8)
+                .help(finished ? "Finished" : "Running")
+            Text(model.title(of: job))
             if !(model.notes[job.name] ?? "").isEmpty {
                 Image(systemName: "note.text").foregroundStyle(.secondary).help("This job has notes")
             }
             if let n = model.localizationCount(of: job) {
                 Text("\(n)").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-            }
-        }
-        .contextMenu {
-            Button("Rename…") { model.jobToRename = job.name }
-            Button("Open in New Window") { JobWindows.shared.open(job, model: model) }
-            if model.isFinished(job) {
-                Button("Close Job") { model.close(job) }
-            } else {
-                Button("Stop Computation") { model.stop(job) }
             }
         }
     }
@@ -315,21 +336,15 @@ struct JobWindow: View {
 
 struct DetailView: View {
     @Environment(EngineModel.self) private var model
-    let selection: SidebarItem?
+    let selection: SidebarItem
     var onSelect: ((SidebarItem) -> Void)? = nil
 
     var body: some View {
         Group {
             switch selection {
-            case .section(let name):
-                if let node = model.config?.child(name) {
-                    ConfigPage(node: node)
-                } else {
-                    waiting
-                }
-            case .general:
+            case .options:
                 if let config = model.config {
-                    GeneralPage(config: config)
+                    OptionsPage(config: config)
                 } else {
                     waiting
                 }
@@ -346,12 +361,6 @@ struct DetailView: View {
                     JobPage(job: job)
                 } else {
                     ContentUnavailableView("Job closed", systemImage: "checkmark.circle")
-                }
-            case nil:
-                if let first = model.config?.children.first(where: { $0.isGroup }) {
-                    ConfigPage(node: first)
-                } else {
-                    waiting
                 }
             }
         }
@@ -376,20 +385,25 @@ struct DetailView: View {
 
 struct RunBar: View {
     @Environment(EngineModel.self) private var model
-    let selection: SidebarItem?
+    let selection: SidebarItem
 
     var body: some View {
         VStack(spacing: 0) {
             Divider()
             HStack {
                 if case .job(let name) = selection, let job = model.root.child(name) {
-                    Text(model.isFinished(job) ? "Finished" : "Running…").foregroundStyle(.secondary)
+                    let finished = model.isFinished(job)
+                    Text(finished ? "Finished" : "Running…").foregroundStyle(.secondary)
                     Spacer()
-                    if model.isFinished(job) {
-                        Button("Close Job") { model.close(job) }
-                    } else {
-                        Button("Stop Computation", role: .destructive) { model.stop(job) }
-                    }
+                    Button("Stop Job", role: .destructive) { model.stop(job) }
+                        .disabled(finished)
+                        .help("Stop the computation; the job stays open with what it has written so far")
+                    Button("Close Job") { model.close(job) }
+                        .help(finished ? "Close this job's tab (⌃C)" : "Stop the computation and close this job (⌃C)")
+                } else if case .archived(let stem) = selection, let job = model.archived.first(where: { $0.stem == stem }) {
+                    Text("Opened from disk").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Close Job") { model.closeArchivedJob(job) }
                 } else {
                     Text(model.jobs.isEmpty ? "" : "\(model.jobs.count) job(s)").foregroundStyle(.secondary)
                     Spacer()

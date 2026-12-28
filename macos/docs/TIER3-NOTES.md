@@ -55,8 +55,8 @@ the ten seconds the job takes. A job without that output has no plot.
 
 ## What works in this prototype
 
-* All three option pages (Input, Engine, Output) and the General page, at
-  all three user levels (menu **User Level**), with units, two-field
+* All three option groups (Input, Engine, Output) and the General entries,
+  on one page, at all three user levels (menu **User Level**), with units, two-field
   values, optional values, pop-ups that reveal the chosen option's settings,
   tabs, nested groups and the output tree (add/remove output modules).
 * Choose… buttons use the native open/save panels. Files can also be
@@ -64,8 +64,8 @@ the ten seconds the job takes. A job without that output has no plot.
   image stack (.tif/.tiff/.sif/.stk) becomes the input file of the first
   channel. The same happens for files opened with the app from the
   Finder or the Dock.
-* Job ▸ Close Job (Control-C) closes the job that is selected in the
-  sidebar or whose window is in front; a running job is stopped first.
+* Job ▸ Close Job (Control-C) closes the job whose tab is selected or
+  whose window is in front; a running job is stopped first.
   Closing a job also closes its own window if it had one.
 * Run (⌘R, or the button in the bottom bar): the job page shows count,
   state, time taken (wall time from the job's start until its progress
@@ -81,8 +81,8 @@ the ten seconds the job takes. A job without that output has no plot.
   settings (colour scheme, intensity, …) only re-bin: the job page shows
   "Rebuilding image…" until the engine has rewritten the result file and
   the view reloads it.
-* Jobs side by side: the toolbar button on a job page (or the job's
-  context menu in the sidebar) opens that job in its own window; Job ▸
+* Jobs side by side: *Open in New Window* on a job tab (or the tab's
+  context menu) opens that job in its own window; Job ▸
   Compare Jobs Side by Side (⇧⌘J, also in the Window menu) opens every
   job in a window and tiles them across the screen. Each window has the
   same stats, plot, image and settings as the job page, and its own
@@ -134,6 +134,26 @@ the ten seconds the job takes. A job without that output has no plot.
     channel, images are scaled to the finest pixel size among them and added.
     The colour key the engine draws under each picture is cropped away first
     (toggle). *Export…* writes a PNG.
+* Added after mac-v0.5.0 (classic layout):
+  * **One window, tabs across the top**, as in the classic front end: *Job
+    options*, then one tab per job (a green dot when finished, orange while
+    running, the count, a × that closes it; a running job is stopped first),
+    one per job opened from disk (folder icon), and *All jobs* (the gallery).
+    The sidebar is gone. A new job opens its own tab and takes the focus.
+  * **Job options on one page**: Input, Engine and Output options stacked in
+    boxes with small-capital headers, exactly the classic *Job options* tab,
+    with the entries that sit on the job itself (thread count, …) in a
+    *General* box at the end. The short list on the left only scrolls to a
+    box. The bottom bar keeps the job name and *Run*.
+  * **Job tab, picture first**: name, rename, progress bar and
+    "Finished · 100 % · 10.2 s" in one line; the result image with its tools
+    beneath; localizations, time taken, errors, input and output names and
+    the buttons (Open in New Window, Rename, Reprocess Localizations, Export
+    Image) in a column on the right; the per-frame plot and the projection
+    folded away under disclosure rows, Notes open; the output settings the
+    engine still lets you change below. The bottom bar has *Stop Job* and
+    *Close Job*. Jobs opened from disk use the same layout with *Run Again*
+    and *Reprocess Localizations* in the column.
 * Added after mac-v0.5.0:
   * **Dropping a stack on a channel's own *Input file* field** fills that
     channel. A drop anywhere else on the window fills the first channel
@@ -255,7 +275,7 @@ original run wrote.
 ## Known gaps (the engine side would need small additions)
 
 * **Closing one job**: the protocol only has `terminate_jobs` (all jobs).
-  Close Job tells the job to stop and drops it from the sidebar; the engine
+  Close Job tells the job to stop and drops its tab; the engine
   keeps its finished object until it exits.
 * **Live image updates** are polled (SaveImage once a second) rather than
   pushed; pushing the pixel buffer over a pipe is a bigger engine change.
@@ -264,7 +284,7 @@ original run wrote.
 * The alignment-fitter and replay-job configurations exist in the protocol
   (`alignment_fitter`, `replay_job`) but have no menu items yet.
 * No Liquid Glass materials: the app uses the standard macOS 14/15 look
-  (inset grouped forms, sidebar, toolbar). On macOS 26 the same SwiftUI
+  (inset grouped forms, toolbar). On macOS 26 the same SwiftUI
   controls pick up the new styling automatically; glass effects can be
   added behind `#available(macOS 26)` once the app is built with Xcode 26.
 * Not notarised: it is ad-hoc signed like the other builds. Right-click ▸

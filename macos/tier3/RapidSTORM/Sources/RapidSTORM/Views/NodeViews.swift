@@ -1,65 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// One page of job options: a grouped form with a section per option group.
-struct ConfigPage: View {
-    @Environment(EngineModel.self) private var model
-    let node: SimparmNode
-
-    var body: some View {
-        Form {
-            GroupSections(node: node)
-        }
-        .formStyle(.grouped)
-        .navigationTitle(node.title)
-    }
-}
-
-/// The entries that sit directly on the job (CPU count, auto-terminate, ...).
-struct GeneralPage: View {
-    @Environment(EngineModel.self) private var model
-    let config: SimparmNode
-
-    var body: some View {
-        Form {
-            Section("General") {
-                ForEach(config.children.filter { $0.isEntry && $0.name != "Run" && model.isVisible($0) }) { entry in
-                    EntryRow(node: entry)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .navigationTitle("General")
-    }
-}
-
-/// A node's own entries as one section, then a section per child group.
-struct GroupSections: View {
-    @Environment(EngineModel.self) private var model
-    let node: SimparmNode
-
-    var body: some View {
-        let entries = node.children.filter { $0.isEntry && model.isVisible($0) }
-        let groups = node.children.filter { $0.isGroup && model.hasContent($0) }
-        if !entries.isEmpty {
-            Section(node.title) {
-                ForEach(entries) { EntryRow(node: $0) }
-            }
-        }
-        if node.showTabbed {
-            Section(node.title) { TabbedGroup(node: node) }
-        } else {
-            ForEach(groups) { group in
-                Section {
-                    GroupBody(node: group)
-                } header: {
-                    if let title = group.headerTitle { Text(title) }
-                }
-            }
-        }
-    }
-}
-
 /// The rows of a group: entries, and nested groups as disclosure groups.
 struct GroupBody: View {
     @Environment(EngineModel.self) private var model

@@ -1,120 +1,132 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// A running or finished job: its progress, count and result image, then
-/// the output settings the engine still lets the user change while it runs.
+/// A running or finished job, laid out like the classic window: name,
+/// progress and state in one line, the result image first with its tools,
+/// counts and actions in a column on the right, and the plot, projection,
+/// notes and the output settings the engine still lets the user change
+/// under disclosure rows.
 struct JobPage: View {
     @Environment(EngineModel.self) private var model
     let job: SimparmNode
     var inOwnWindow = false
+    @State private var showPlot = false
+    @State private var showMIP = false
+    @State private var showNotes = true
 
     var body: some View {
         let finished = model.isFinished(job)
-        Form {
-            Section {
-                HStack(spacing: 24) {
-                    Stat(title: "Localizations", value: model.localizationCount(of: job).map { "\($0)" } ?? "–")
-                    Stat(title: "State", value: finished ? "Finished" : "Running")
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Stat(title: "Time taken",
-                             value: model.elapsed(of: job, now: context.date).map(EngineModel.format(seconds:)) ?? "–")
-                    }
-                    if let n = job.child("ErrorCount")?.value { Stat(title: "Errors", value: n) }
-                    Spacer()
-                }
-                if let progress = model.progress(of: job) {
-                    ProgressRow(node: progress)
-                }
-            } header: {
-                HStack(spacing: 6) {
-                    Text(model.title(of: job))
-                    Button { model.jobToRename = job.name } label: { Image(systemName: "pencil") }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help("Rename this job")
-                }
-            }
-
-            if let stream = model.stream(of: job) {
-                Section("Localizations per frame") {
-                    LivePlotView(stream: stream)
-                }
-            }
-
-            if let image = model.jobImages[job.name] {
-                Section("Result image") {
-                    if let nsImage = image.image {
-                        ZoomableImageView(image: nsImage,
-                                          roi: Binding(get: { model.rois[job.name] }, set: { model.setROI($0, of: job) }),
-                                          nmPerPixel: model.nmPerPixel(of: job),
-                                          onRerunROI: finished ? { model.rerunOnROI(job) } : nil,
-                                          plotTitle: model.title(of: job))
-                    } else {
-                        Text("No image written yet").foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text(image.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        if model.rebinning.contains(job.name) {
-                            ProgressView().controlSize(.small)
-                            Text("Rebuilding image from the cached localizations…").font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            JobHeader(job: job)
+            Divider()
+            HStack(spacing: 0) {
+                Form {
+                    Section {
+                        if let image = model.jobImages[job.name] {
+                            if let nsImage = image.image {
+                                ZoomableImageView(image: nsImage,
+                                                  roi: Binding(get: { model.rois[job.name] }, set: { model.setROI($0, of: job) }),
+                                                  nmPerPixel: model.nmPerPixel(of: job),
+                                                  onRerunROI: finished ? { model.rerunOnROI(job) } : nil,
+                                                  plotTitle: model.title(of: job))
+                            } else {
+                                placeholder("No image written yet")
+                            }
+                            HStack {
+                                Text(image.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                if model.rebinning.contains(job.name) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Rebuilding image from the cached localizations…").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Button("Reload") { model.reloadImage(of: job) }
+                                Button("Export…") { exportImage() }
+                                    .disabled(image.image == nil)
+                                    .help("Save the rendered image as PNG or TIFF")
+                                Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: image.path)) }
+                                    .disabled(image.image == nil)
+                            }
+                            .controlSize(.small)
+                        } else {
+                            placeholder(finished ? "This job has no image output" : "Waiting for the first image…")
                         }
-                        Button("Reload") { model.reloadImage(of: job) }
-                        Button("Export…") { exportImage() }
-                            .disabled(image.image == nil)
-                            .help("Save the rendered image as PNG or TIFF")
-                        Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: image.path)) }
-                            .disabled(image.image == nil)
+                    } header: {
+                        SectionHeader(title: "Result image")
+                    }
+
+                    if let stream = model.stream(of: job) {
+                        Section {
+                            DisclosureGroup(isExpanded: $showPlot) {
+                                LivePlotView(stream: stream)
+                            } label: {
+                                Text("Localizations per frame").fontWeight(.medium)
+                            }
+                        }
+                    }
+
+                    if let mip = model.mipImages[job.name], let nsImage = mip.image {
+                        Section {
+                            DisclosureGroup(isExpanded: $showMIP) {
+                                ZoomableImageView(image: nsImage)
+                                HStack {
+                                    Text(mip.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                    Spacer()
+                                    Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: mip.path)) }
+                                        .controlSize(.small)
+                                }
+                            } label: {
+                                Text("Maximum intensity projection").fontWeight(.medium)
+                            }
+                        }
+                    }
+
+                    Section {
+                        DisclosureGroup(isExpanded: $showNotes) {
+                            NotesEditor(job: job)
+                            Group {
+                                if let path = model.notesPath(of: job) {
+                                    Text("Kept in \((path as NSString).lastPathComponent) next to the results.")
+                                } else {
+                                    Text("Notes are kept next to the results once the job has an output name.")
+                                }
+                            }
+                            .font(.caption).foregroundStyle(.secondary)
+                        } label: {
+                            Text("Notes").fontWeight(.medium)
+                        }
+                    }
+
+                    ForEach(job.children.filter { $0.isGroup && model.hasContent($0) && !isCoveredByHeader($0) }) { group in
+                        Section {
+                            GroupBody(node: group)
+                        } header: {
+                            if let title = group.headerTitle { SectionHeader(title: title) }
+                        }
                     }
                 }
-            }
-
-            if let mip = model.mipImages[job.name], let nsImage = mip.image {
-                Section("Maximum intensity projection") {
-                    ZoomableImageView(image: nsImage)
-                    HStack {
-                        Text(mip.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: mip.path)) }
-                    }
-                }
-            }
-
-            Section {
-                NotesEditor(job: job)
-            } header: {
-                Text("Notes")
-            } footer: {
-                if let path = model.notesPath(of: job) {
-                    Text("Kept in \((path as NSString).lastPathComponent) next to the results.")
-                } else {
-                    Text("Notes are kept next to the results once the job has an output name.")
-                }
-            }
-
-            ForEach(job.children.filter { $0.isGroup && model.hasContent($0) && !isCoveredByHeader($0) }) { group in
-                Section {
-                    GroupBody(node: group)
-                } header: {
-                    if let title = group.headerTitle { Text(title) }
-                }
+                .formStyle(.grouped)
+                Divider()
+                JobAside(job: job, inOwnWindow: inOwnWindow, onExport: exportImage)
+                    .frame(width: 230)
             }
         }
-        .formStyle(.grouped)
         .navigationTitle(model.title(of: job))
-        .toolbar {
-            if !inOwnWindow {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        JobWindows.shared.open(job, model: model)
-                    } label: {
-                        Label("Open in New Window", systemImage: "macwindow.on.rectangle")
-                    }
-                    .help("Show this job in its own window, to compare it with another side by side")
+    }
+
+    private func placeholder(_ text: String) -> some View {
+        HStack {
+            Spacer()
+            VStack(spacing: 8) {
+                if model.isFinished(job) {
+                    Image(systemName: "photo").font(.largeTitle).foregroundStyle(.tertiary)
+                } else {
+                    ProgressView()
                 }
+                Text(text).foregroundStyle(.secondary)
             }
+            Spacer()
         }
+        .frame(height: 220)
     }
 
     private func exportImage() {
@@ -131,6 +143,96 @@ struct JobPage: View {
         } catch {
             model.alerts.append(SimparmMessage(title: "Could not export the image", message: error.localizedDescription, severity: "Error"))
         }
+    }
+}
+
+/// Name, rename, progress bar and "Finished · 100 % · 10.2 s" in one line.
+struct JobHeader: View {
+    @Environment(EngineModel.self) private var model
+    let job: SimparmNode
+
+    var body: some View {
+        let finished = model.isFinished(job)
+        let progress = model.progress(of: job)
+        let fraction = progress?.value.flatMap(Double.init).map { min(max($0, 0), 1) }
+        HStack(spacing: 10) {
+            Text(model.title(of: job)).font(.headline).lineLimit(1)
+            Button { model.jobToRename = job.name } label: { Image(systemName: "pencil") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Rename this job")
+            if let progress, progress.attr("indeterminate") == "true", !finished {
+                ProgressView().progressViewStyle(.linear).frame(maxWidth: .infinity)
+            } else {
+                ProgressView(value: finished ? 1 : (fraction ?? 0)).progressViewStyle(.linear).frame(maxWidth: .infinity)
+                    .tint(finished ? .green : .accentColor)
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let percent = finished ? 100 : Int(((fraction ?? 0) * 100).rounded())
+                let time = model.elapsed(of: job, now: context.date).map(EngineModel.format(seconds:)) ?? "–"
+                Text("\(finished ? "Finished" : "Running") · \(percent) % · \(time)")
+                    .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                    .lineLimit(1).fixedSize()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+    }
+}
+
+/// The column beside the image: counts and the job's actions.
+struct JobAside: View {
+    @Environment(EngineModel.self) private var model
+    let job: SimparmNode
+    var inOwnWindow = false
+    var onExport: () -> Void
+
+    var body: some View {
+        let finished = model.isFinished(job)
+        let info = model.runInfo[job.name]
+        VStack(alignment: .leading, spacing: 16) {
+            Stat(title: "Localizations", value: model.localizationCount(of: job).map { "\($0)" } ?? "–")
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Stat(title: "Time taken",
+                     value: model.elapsed(of: job, now: context.date).map(EngineModel.format(seconds:)) ?? "–")
+            }
+            if let n = job.child("ErrorCount")?.value { Stat(title: "Errors", value: n) }
+            if let input = info?.input, !input.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Input").font(.caption).foregroundStyle(.secondary)
+                    Text((input as NSString).lastPathComponent).font(.callout).lineLimit(3).help(input)
+                }
+            }
+            if let stem = info?.basename ?? model.outputStem(of: job) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Output").font(.caption).foregroundStyle(.secondary)
+                    Text((stem as NSString).lastPathComponent).font(.callout).lineLimit(3).help(stem)
+                }
+            }
+            Divider()
+            VStack(spacing: 6) {
+                if !inOwnWindow {
+                    Button { JobWindows.shared.open(job, model: model) } label: { wide("Open in New Window") }
+                        .help("Show this job in its own window, to compare it with another side by side")
+                }
+                Button { model.jobToRename = job.name } label: { wide("Rename…") }
+                Button { model.reprocess(job) } label: { wide("Reprocess Localizations") }
+                    .disabled(!finished)
+                    .help("Feed this job's localizations file through the outputs again without fitting")
+                Button(action: onExport) { wide("Export Image…") }
+                    .disabled(model.jobImages[job.name]?.image == nil)
+                    .help("Save the rendered image as PNG or TIFF")
+            }
+            Spacer()
+            Text("Change a display option (palette, resolution) below the image and it rebuilds from the cached localizations.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+    }
+
+    private func wide(_ title: String) -> some View {
+        Text(title).frame(maxWidth: .infinity)
     }
 }
 
