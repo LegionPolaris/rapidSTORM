@@ -3,6 +3,7 @@
 
 #include <set>
 
+#include "engine/Image.h"
 #include "engine/InputTraits.h"
 #include "fit_window/Config.h"
 #include "fit_window/Plane.h"
@@ -16,7 +17,9 @@ class FitWindowCutter {
     FitWindowCutter(const Config& c, const dStorm::engine::InputTraits& traits,
             std::set<int> desired_fit_window_widths, int fit_window_width_slack);
 
-    std::vector<Plane> cut_region_of_interest(
+    /** Cut the fit windows for all planes around position. The returned
+     *  stack is owned by this object and is overwritten by the next call. */
+    PlaneStack& cut_region_of_interest(
         const dStorm::engine::ImageStack& image,
         const Spot& position);
 
@@ -24,12 +27,18 @@ class FitWindowCutter {
     std::vector<std::unique_ptr<Optics>> optics;
     std::set<int> desired_fit_window_widths;
     int fit_window_width_slack;
+    /* Storage reused between spots. */
+    PlaneStack planes;
+    traits::Projection::ROI roi_buffer;
+    std::vector<dStorm::engine::StormPixel> pixel_buffer;
+    std::vector<float> value_buffer;
 
-    Plane cut_region_of_interest(
+    void cut_region_of_interest(
         const Optics& optics,
         const dStorm::engine::Image2D& image,
         const dStorm::engine::Image2D& background,
-        const Spot& position);
+        const Spot& position,
+        Plane& result);
 };
 
 }

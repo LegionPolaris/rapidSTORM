@@ -45,6 +45,8 @@ public:
     typedef boost::optional< boost::units::quantity<boost::units::camera::length,int> >
         OptPixel;
     traits::Projection::ROI get_region_of_interest( const Spot& close_to, OptPixel width ) const;
+    /** Same as get_region_of_interest(), written into target to reuse its storage. */
+    void get_region_of_interest( const Spot& close_to, OptPixel width, traits::Projection::ROI& target ) const;
 
 private:
     const traits::Projection& projection;

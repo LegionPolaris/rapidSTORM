@@ -49,7 +49,7 @@ int Fitter::fitSpot(
     iterator target 
 ) {
     try {
-        fit_window::PlaneStack data =
+        fit_window::PlaneStack& data =
             data_creator.cut_region_of_interest( im, spot );
 
         DEBUG("Fitting at " << spot.transpose() );

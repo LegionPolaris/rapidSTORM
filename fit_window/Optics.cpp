@@ -51,5 +51,12 @@ Optics::get_region_of_interest( const Spot& center, OptPixel width ) const {
     return projection.cut_region_of_interest( roi_request );
 }
 
+void
+Optics::get_region_of_interest( const Spot& center, OptPixel width, traits::Projection::ROI& target ) const {
+    traits::Projection::ROISpecification roi_request( center, max_distance );
+    roi_request.guaranteed_row_width = width;
+    projection.cut_region_of_interest( roi_request, target );
+}
+
 }
 }

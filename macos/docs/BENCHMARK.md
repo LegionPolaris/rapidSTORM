@@ -134,6 +134,7 @@ steps below differ from the baselines by less than that.
 | baseline 0.5.0.3 | 10.0 s (10.02, 10.04, 10.18) | reference; two runs byte-identical |
 | A. fixed-size fit algebra, reusable fit functions | 9.1 s (9.08, 9.17; 10.12 with cold cache) | byte-identical |
 | D. localization table written with `std::to_chars` in 64 KiB blocks | 9.1 s (9.01, 9.13, 9.22) | byte-identical |
+| B. fit-window cutter without per-spot allocation, quantile over raw pixels | 9.1 s (9.13, 9.09, 9.14, 9.18, 9.19; two runs at 8.0) | byte-identical |
 
 ### A. Fit algebra without heap allocation, fixed sizes for two-kernel fits
 
@@ -171,6 +172,23 @@ steps below differ from the baselines by less than that.
 * `std::to_chars` for floating point needs C++17; the formatting function
   is compiled as its own small library with `-std=gnu++17` while the rest of
   the engine stays at C++14.
+
+### B. Fit-window cutter
+
+* The cutter keeps its plane stack, the region-of-interest list and the
+  pixel list between spots instead of allocating them for every spot and
+  plane, and the scaled projection maps pixels to sample space through two
+  per-axis tables computed once (the mapping is separable, and the tables
+  hold exactly the values the per-pixel multiplication produced).
+* The 25 % background quantile is taken over the raw 16-bit pixels and
+  converted to photons afterwards: the conversion is monotonic for a positive
+  photon response, so the k-th smallest converted value is the converted
+  k-th smallest pixel. (A non-positive photon response falls back to the
+  old float path.)
+* Interleaved runs against the step-D engine show no measurable change in
+  job time (medians 9.13 s and 9.18 s; the cutter was about 2.5 % of worker
+  time and the fit arithmetic dominates). Kept for the smaller allocation
+  rate; the table is byte-identical.
 
 ## Not changed (and why)
 

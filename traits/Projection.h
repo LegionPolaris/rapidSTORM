@@ -54,6 +54,12 @@ class Projection {
         ( const ImagePosition& at ) const;
     virtual std::vector< MappedPoint >
         cut_region_of_interest_( const ROISpecification& ) const = 0;
+    /** Fill target with the region of interest instead of returning a new
+     *  vector. The default implementation copies the result of
+     *  cut_region_of_interest_(); projections override it to write into
+     *  target directly. */
+    virtual void fill_region_of_interest_( const ROISpecification& r, ROI& target ) const
+        { target = cut_region_of_interest_( r ); }
     virtual Bounds
         get_region_of_interest_( const ROISpecification& ) const = 0;
     virtual ImagePosition nearest_point_in_image_space_
@@ -85,6 +91,10 @@ class Projection {
 
     ROI cut_region_of_interest( const ROISpecification& r ) const
         { return cut_region_of_interest_( r ); }
+    /** Same result as cut_region_of_interest(), but written into target
+     *  (which is cleared first) so that a caller can reuse its storage. */
+    void cut_region_of_interest( const ROISpecification& r, ROI& target ) const
+        { fill_region_of_interest_( r, target ); }
 
     Bounds get_region_of_interest( const ROISpecification& r ) const
         { return get_region_of_interest_( r ); }

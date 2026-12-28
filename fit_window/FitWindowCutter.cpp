@@ -5,6 +5,8 @@
 #include <boost/accumulators/statistics/weighted_variance.hpp>
 
 #include "engine/Image.h"
+#include <algorithm>
+#include <cassert>
 #include "fit_window/fit_position_out_of_range.h"
 
 namespace dStorm {
@@ -21,17 +23,17 @@ FitWindowCutter::FitWindowCutter(const Config& c, const dStorm::engine::InputTra
     }
 }
 
-Plane FitWindowCutter::cut_region_of_interest(
+void FitWindowCutter::cut_region_of_interest(
     const Optics& optics,
     const dStorm::engine::Image2D& image,
     const dStorm::engine::Image2D& background,
-    const Spot& position
+    const Spot& position,
+    Plane& result
 ) {
     const float background_part = 0.25;
 
     int highest_pixel_index = 0;
 
-    Plane result;
     result.optics = &optics;
     result.pixel_size = quantity<si::area>(optics.pixel_size(position)).value() * 1E12;
     result.has_per_pixel_background = background.is_valid();
@@ -56,17 +58,21 @@ Plane FitWindowCutter::cut_region_of_interest(
         }
     }
 
-    traits::Projection::ROI points 
-        = optics.get_region_of_interest( position, window_width );
+    optics.get_region_of_interest( position, window_width, roi_buffer );
+    const traits::Projection::ROI& points = roi_buffer;
 
     if ( points.size() <= 0 ) 
         throw fit_position_out_of_range();
 
     result.points.clear();
     result.points.reserve( points.size() );
-    /* Keep a list of the inserted pixel values for later statistical usage */
-    std::vector<float> pixels;
-    pixels.reserve( points.size() );
+    /* Keep a list of the inserted pixels for the background quantile. The
+     * conversion to photons is monotonic in the pixel value when the photon
+     * response is positive, so the quantile can be taken over the raw pixels
+     * and converted afterwards; otherwise fall back to the converted values. */
+    const bool quantile_over_raw_pixels = optics.photon_response().value() > 0;
+    pixel_buffer.clear();
+    value_buffer.clear();
     for ( traits::Projection::ROI::const_iterator i = points.begin(); i != points.end(); ++i )
     {
         assert( image.contains( i->image_position ) );
@@ -86,8 +92,11 @@ Plane FitWindowCutter::cut_region_of_interest(
             data_point.background = std::max( 0.0, optics.absolute_in_photons( background( i->image_position ) * camera::ad_count ) );
             value = std::max(0.0, value - data_point.background);
         } else {
-	    data_point.background = 0;
-            pixels.push_back(value);
+            data_point.background = 0;
+            if (quantile_over_raw_pixels)
+                pixel_buffer.push_back( image( i->image_position ) );
+            else
+                value_buffer.push_back(value);
         }
         result.integral += value;
         if ( value >= result.peak_intensity ) {
@@ -98,10 +107,17 @@ Plane FitWindowCutter::cut_region_of_interest(
     }
 
     if (!result.has_per_pixel_background) {
-	assert( ! pixels.empty() );
-        std::vector<float>::iterator qp = pixels.begin() + pixels.size() * background_part;
-        std::nth_element( pixels.begin(), qp, pixels.end());
-        result.background_estimate = *qp;
+        if (quantile_over_raw_pixels) {
+            assert( ! pixel_buffer.empty() );
+            std::vector<dStorm::engine::StormPixel>::iterator qp = pixel_buffer.begin() + pixel_buffer.size() * background_part;
+            std::nth_element( pixel_buffer.begin(), qp, pixel_buffer.end());
+            result.background_estimate = std::max( 0.0, optics.absolute_in_photons( *qp * camera::ad_count ) );
+        } else {
+            assert( ! value_buffer.empty() );
+            std::vector<float>::iterator qp = value_buffer.begin() + value_buffer.size() * background_part;
+            std::nth_element( value_buffer.begin(), qp, value_buffer.end());
+            result.background_estimate = *qp;
+        }
     } else {
 	result.background_estimate = 0;
     }
@@ -119,18 +135,16 @@ Plane FitWindowCutter::cut_region_of_interest(
     }
     for (int dim = 0; dim < 2; ++dim)
         result.standard_deviation[dim] = sqrt( weighted_variance(acc[dim]) );
-
-    return result;
 }
 
-std::vector<Plane> FitWindowCutter::cut_region_of_interest(
+PlaneStack& FitWindowCutter::cut_region_of_interest(
     const dStorm::engine::ImageStack& image,
     const Spot& position) {
-    std::vector<Plane> result;
+    planes.resize( image.plane_count() );
     for (int i = 0; i < image.plane_count(); ++i) {
-        result.push_back(cut_region_of_interest(*optics[i], image.plane(i), image.background(i), position));
+        cut_region_of_interest(*optics[i], image.plane(i), image.background(i), position, planes[i]);
     }
-    return result;
+    return planes;
 }
 
 
