@@ -48,6 +48,12 @@ class Field {
     virtual void set_input_unit( const std::string&, const Field::Traits& ) {}
     virtual void write(std::ostream& output, 
                        const Localization& source) = 0;
+    /** Write the field exactly as write(std::ostream&) would, but into a
+     *  character buffer with room for at least 32 characters. Returns the
+     *  number of characters written. The default implementation formats
+     *  through a string stream; LocalizationField overrides it with a fast
+     *  path. */
+    virtual int write(char* out, const Localization& source);
     virtual void parse(std::istream& input, 
                        Localization& target) = 0;
     virtual std::auto_ptr<TiXmlNode> makeNode( const Traits& traits ) = 0;

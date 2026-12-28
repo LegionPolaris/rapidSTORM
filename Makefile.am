@@ -29,6 +29,7 @@ pkgdata_DATA = dstorm-config.txt
 
 noinst_LIBRARIES = \
     libbase.a \
+    libfastformat.a \
     libbinning.a \
     libinputs.a \
     libkalman_filter.a \
@@ -248,6 +249,13 @@ libbase_a_SOURCES = \
 libbase_a_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/third_party
 libbase_a_CPPFLAGS += -DBOOST_TEST_DYN_LINK
 libbase_a_CXXFLAGS = $(AM_CXXFLAGS) $(boost_thread_CFLAGS) $(GraphicsMagick_CFLAGS)
+
+# std::to_chars for floating point numbers needs C++17; the rest of the code
+# base still compiles as C++14, so the number formatting lives in its own
+# library. The last -std option on the command line wins.
+libfastformat_a_SOURCES = localization_file/fast_format.cpp localization_file/fast_format.h
+libfastformat_a_CPPFLAGS = $(AM_CPPFLAGS)
+libfastformat_a_CXXFLAGS = $(AM_CXXFLAGS) -std=gnu++17
 
 rapidstorm_SOURCES = \
     localization_file/converter.h \
@@ -800,7 +808,7 @@ EXTRA_rapidstorm_DEPENDENCIES = $(RESOURCE_OBJECT)
 rapidstorm_CPPFLAGS = $(AM_CPPFLAGS) -I$(srcdir)/third_party
 rapidstorm_CPPFLAGS += $(GraphicsMagick_CFLAGS) $(WX_CPPFLAGS) 
 rapidstorm_CXXFLAGS = $(AM_CXXFLAGS) $(boost_thread_CFLAGS) $(gsl_CFLAGS) $(libb64_CFLAGS)
-rapidstorm_LDADD = libkalman_filter.a libinputs.a libtest_plugin.a libtiff_input.a libbinning.a libbase.a libsimparm_text.a libsimparm.a
+rapidstorm_LDADD = libfastformat.a libkalman_filter.a libinputs.a libtest_plugin.a libtiff_input.a libbinning.a libbase.a libsimparm_text.a libsimparm.a
 rapidstorm_LDADD += $(GraphicsMagick_LIBS) 
 rapidstorm_LDADD += $(boost_filesystem_LIB) $(boost_system_LIB) $(boost_thread_LIB) $(libb64_LIBS) 
 rapidstorm_LDADD += $(tinyxml_LIBS) $(gsl_LIBS)

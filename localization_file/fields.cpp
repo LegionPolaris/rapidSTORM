@@ -3,6 +3,8 @@
 #include <boost/bind/bind.hpp>
 #include <boost/mpl/for_each.hpp>
 #include <sstream>
+#include <cstring>
+#include <stdexcept>
 #include "output/Traits.h"
 
 #include "localization/Fields.h"
@@ -13,6 +15,16 @@ using boost::placeholders::_1;
 
 namespace dStorm {
 namespace localization_file {
+
+int Field::write(char* out, const Localization& source) {
+    std::ostringstream o;
+    write(o, source);
+    std::string s = o.str();
+    if (s.size() > 31)
+        throw std::logic_error("Localization field is too long for the line buffer");
+    std::memcpy(out, s.data(), s.size());
+    return s.size();
+}
 
 using namespace boost::fusion;
 

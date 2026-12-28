@@ -2,6 +2,7 @@
 #include "localization_file/writer.h"
 
 #include <memory>
+#include <cassert>
 #include <iostream>
 #include <fstream>
 #include <string.h>
@@ -52,8 +53,16 @@ class Output : public output::Output {
     bool xyztI_format;
     simparm::NodeHandle current_ui;
 
+    /* Lines are formatted into this buffer and handed to the stream in
+     * blocks; formatting each value through the stream was the main cost of
+     * the output thread. */
+    static const size_t buffer_flush_size = 64 * 1024, buffer_slack = 4096;
+    std::unique_ptr<char[]> buffer;
+    size_t buffered;
+
     void open();
     void output( const Localization& );
+    void flush_buffer();
     void store_results_( bool success );
     void attach_ui_( simparm::NodeHandle at ) { current_ui = at; }
 
@@ -110,6 +119,7 @@ void Output::open() {
     std::unique_ptr<TiXmlNode> node = MakeHeader(traits);
 
     *file << "# " << *node << "\n";
+    buffered = 0;
 }
 
 std::unique_ptr<TiXmlNode> Output::MakeHeader(const input::Traits<Localization>& traits) {
@@ -127,16 +137,27 @@ void Output::announceStormSize(const Announcement &a) {
 }
 
 void Output::output( const Localization& l ) {
+    char* out = buffer.get() + buffered;
     bool initial_space = true;
     for (const auto& field : fields) {
         if (initial_space) {
             initial_space = false;
         } else {
-            *file << " ";
+            *out++ = ' ';
         }
-        field->write( *file, l );
+        out += field->write( out, l );
     }
-    *file << "\n";
+    *out++ = '\n';
+    buffered = out - buffer.get();
+    assert( buffered < buffer_flush_size + buffer_slack );
+    if ( buffered >= buffer_flush_size ) flush_buffer();
+}
+
+void Output::flush_buffer() {
+    if ( buffered > 0 && file != NULL ) {
+        file->write( buffer.get(), buffered );
+    }
+    buffered = 0;
 }
 
 void Output::receiveLocalizations(const EngineResult &er)
@@ -161,6 +182,7 @@ Output::RunRequirements Output::announce_run(const RunAnnouncement&) {
 }
 
 void Output::store_results_( bool ) {
+    flush_buffer();
     if ( file ) file->flush();
     if (fileKeeper.get() != NULL) fileKeeper->close();
     fileKeeper.reset(NULL);
@@ -170,14 +192,16 @@ void Output::store_results_( bool ) {
 Output::Output(const Config &c) 
 : filename(c.outputFile()),
   file(NULL),
-  xyztI_format( c.xyztI() )
+  xyztI_format( c.xyztI() ),
+  buffer( new char[buffer_flush_size + buffer_slack] ),
+  buffered(0)
 {
     if ( filename == "" )
         throw std::runtime_error("No filename provided for "
                                  "localization output file");
 }
 
-Output::~Output() {}
+Output::~Output() { flush_buffer(); }
 
 std::auto_ptr<output::OutputSource> make_output_source() {
     return std::auto_ptr<output::OutputSource>( new output::FileOutputBuilder<Config,Output>() );

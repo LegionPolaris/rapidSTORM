@@ -133,6 +133,7 @@ steps below differ from the baselines by less than that.
 |---|---|---|
 | baseline 0.5.0.3 | 10.0 s (10.02, 10.04, 10.18) | reference; two runs byte-identical |
 | A. fixed-size fit algebra, reusable fit functions | 9.1 s (9.08, 9.17; 10.12 with cold cache) | byte-identical |
+| D. localization table written with `std::to_chars` in 64 KiB blocks | 9.1 s (9.01, 9.13, 9.22) | byte-identical |
 
 ### A. Fit algebra without heap allocation, fixed sizes for two-kernel fits
 
@@ -151,6 +152,25 @@ steps below differ from the baselines by less than that.
   time) are products whose inner dimension is the window width (14) or the
   joint chunk size (8), which Eigen sends to its blocked code even at fixed
   sizes; the pivoted 7×7 LDLT solve takes about 8 %.
+
+### D. Localization file writer
+
+* Each value was formatted with `ostream << double`, which took 70 % of the
+  output thread's busy time (37 % busy during the run after A, and it would
+  have become the limit once the workers get faster). The fields are now
+  formatted with `std::to_chars` into a line buffer that is handed to the
+  stream in 64 KiB blocks; the output thread is 11 % busy. The job time does
+  not change because the workers are still the limit.
+* The digits are the same: `to_chars` with six significant digits matches
+  the stream's `%g` output, checked on 14.5 million values, except for one
+  macOS libc quirk: an exact round-half-even tie such as 2912005 is printed
+  by the system printf as `2.91200e+06`, with its trailing zeros. Such ties
+  are integers with exactly seven significant digits ending in 5; the writer
+  recognises them and formats them through `snprintf`, so the file stays
+  byte-identical to the old one. (This data set has no such value.)
+* `std::to_chars` for floating point needs C++17; the formatting function
+  is compiled as its own small library with `-std=gnu++17` while the rest of
+  the engine stays at C++14.
 
 ## Not changed (and why)
 

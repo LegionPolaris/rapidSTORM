@@ -3,6 +3,7 @@
 
 #include "debug.h"
 #include "localization_file/localization_field.h"
+#include "localization_file/fast_format.h"
 #include "localization/Traits.h"
 #include "output/Traits.h"
 #include <boost/units/io.hpp>
@@ -116,6 +117,12 @@ static std::string guess_ident_from_semantic(const TiXmlElement& n) {
 
 inline void output_value_only( std::ostream& o, float a ) { o << a; }
 inline void output_value_only( std::ostream& o, double a ) { o << a; }
+
+inline int format_value_only( char* out, float a ) { return format_g6(a, out); }
+inline int format_value_only( char* out, double a ) { return format_g6(a, out); }
+inline int format_value_only( char* out, int a ) { return format_int(a, out); }
+template <typename Unit, typename Value>
+inline int format_value_only( char* out, quantity<Unit,Value> a ) { return format_value_only(out, a.value()); }
 
 template <typename Unit, typename Value>
 inline void output_value_only( std::ostream& o, quantity<Unit,Value> a )
@@ -251,6 +258,14 @@ void LocalizationField<Tag>::write(std::ostream& output, const Localization& sou
     typename Tag::OutputType ov 
         = static_cast<typename Tag::OutputType>( source.field(Tag()).value() );
     output_value_only(output, ov);
+}
+
+template <typename Tag>
+int LocalizationField<Tag>::write(char* out, const Localization& source)
+{
+    typename Tag::OutputType ov 
+        = static_cast<typename Tag::OutputType>( source.field(Tag()).value() );
+    return format_value_only(out, ov);
 }
 
 template <typename Tag>

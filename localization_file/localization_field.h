@@ -33,6 +33,7 @@ class LocalizationField : public Field {
 
     void parse(std::istream& input, Localization& target);
     void write(std::ostream& output, const Localization& source);
+    int write(char* out, const Localization& source);
     std::auto_ptr<TiXmlNode> makeNode( const Field::Traits& traits );
 
     Field* clone() const { return new LocalizationField(*this); }
