@@ -135,6 +135,8 @@ steps below differ from the baselines by less than that.
 | A. fixed-size fit algebra, reusable fit functions | 9.1 s (9.08, 9.17; 10.12 with cold cache) | byte-identical |
 | D. localization table written with `std::to_chars` in 64 KiB blocks | 9.1 s (9.01, 9.13, 9.22) | byte-identical |
 | B. fit-window cutter without per-spot allocation, quantile over raw pixels | 9.1 s (9.13, 9.09, 9.14, 9.18, 9.19; two runs at 8.0) | byte-identical |
+| C. row-oriented box filter in the spot finder | 9.1 s (9.20, 9.20, 9.04, 9.04; three earlier runs 8.12, 8.05, 9.13) | byte-identical |
+| **all four together vs baseline, interleaved** | **10.1 s → 9.1 s** (baseline 10.12, 10.11, 11.11, 11.22) | byte-identical |
 
 ### A. Fit algebra without heap allocation, fixed sizes for two-kernel fits
 
@@ -190,10 +192,40 @@ steps below differ from the baselines by less than that.
   time and the fit arithmetic dominates). Kept for the smaller allocation
   rate; the table is byte-identical.
 
+### C. Spot finder
+
+* The Average smoother's box filter runs row by row: the X pass writes each
+  row's sliding sum into a buffer, the Y pass adds and subtracts whole rows
+  into one accumulator row, and the division by the mask size is folded into
+  the final write as one 64-bit multiply and shift (exact for every sum the
+  filter can produce; the proof is in the source, and a test checked every
+  value for masks up to 21×21). The old column-wise pass strode through
+  memory one pixel per row and divided every pixel separately. Same integer
+  sums, same quotients, so the smoothed image and the candidates are the
+  same; the smoother's share of worker time fell from 2.3 % to 0.9 %.
+* The candidate list (non-maximum suppression and the sorted top-N list,
+  2.6 % of worker time) was left as it is: its results depend on the exact
+  scan order of equal maxima and on the interplay of merging with the dynamic
+  rejection threshold, and no faster structure reproduces those identically.
+  The fallback (reference) implementation of the smoother is kept for images
+  smaller than the mask and for strided images.
+
+### What is left
+
+After the four steps the workers spend their time in the fit itself: the
+model evaluation (`Distance::evaluate_chunk` and the Gaussian terms, about
+a third of worker time), the 7×7 Levenberg-Marquardt solve and Eigen's
+small products. Making those faster means changing the order of floating
+point operations (coefficient-wise products, fused multiply-add, a different
+exp), which changes localizations in the last digits: an experiment with
+Eigen's coefficient-wise products was byte-identical but not faster, so it
+was not kept. Anything beyond this trades identical output for speed and
+needs a decision on an acceptable tolerance.
+
 ## Not changed (and why)
 
 * **Eigen on Accelerate.** The fit solves 14×4 and 8×2 systems; BLAS calls
   would cost more than they save at that size.
-* **Spot finder and allocation** (about a third of the compute, 4 % in
-  malloc/free) would need changes to the engine's per-frame pipeline; left
-  for a later milestone with the harness in place to measure them.
+* **Candidate list of the spot finder** (2.6 % of worker time): see round
+  4, step C. The allocation per spot and the box filter were changed in
+  round 4 (steps A to C).
