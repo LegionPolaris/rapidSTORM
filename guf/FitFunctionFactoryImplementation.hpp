@@ -111,6 +111,24 @@ FitFunctionFactoryImplementation<Kernel, DataTagList>::create_function( const fi
     return result;
 }
 
+template <class Kernel, class DataTagList>
+FitFunction*
+FitFunctionFactoryImplementation<Kernel, DataTagList>::reuse_function( const fit_window::Plane& data, bool mle )
+{
+    for (CachedFunction& c : cached_functions) {
+        if (c.window_width == data.window_width && c.mle == mle) {
+            c.function->set_plane(data);
+            return c.function.get();
+        }
+    }
+    CachedFunction c;
+    c.window_width = data.window_width;
+    c.mle = mle;
+    c.function = create_function(data, mle);
+    cached_functions.push_back(std::move(c));
+    return cached_functions.back().function.get();
+}
+
 }
 }
 

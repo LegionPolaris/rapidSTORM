@@ -2,6 +2,7 @@
 #define NONLINFIT_TERM_H
 
 #include <Eigen/Core>
+#include "nonlinfit/Evaluation.h"
 
 namespace nonlinfit {
 namespace plane {
@@ -11,7 +12,7 @@ class Term {
   private:
     typedef typename Tag::Number Number;
     typedef Eigen::Matrix<Number, Tag::ChunkSize, Eigen::Dynamic> FullJacobian;
-    typedef Eigen::Matrix<Number, Eigen::Dynamic, 1> FullPosition;
+    typedef typename Evaluation<Number>::Vector FullPosition;
     typedef Eigen::Matrix<Number, 1, Eigen::Dynamic> FullJacobianRow;
 
   protected:

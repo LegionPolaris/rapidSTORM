@@ -33,6 +33,10 @@ struct PlaneFunctionImplementation
         : implementations(std::move(expression)),
           unconverted(get_pointers(implementations)),
           converted(unconverted) {
+        set_plane(plane);
+    }
+
+    void set_plane( const fit_window::Plane& plane ) OVERRIDE {
         fit_window::chunkify<DistanceMetric::need_logoutput>(plane, xs);
         unconverted.set_data(xs);
     }
@@ -88,16 +92,20 @@ PlaneFunction<ComputationWay>::create1(Evaluators e, const fit_window::Plane& da
         variable_count += evaluator->term_variable_count;
     }
 
-    if (variable_count == 3) {
-        return create2<DistanceMetric, 3>(std::move(e), data);
-    } else if (variable_count == 4) {
-        return create2<DistanceMetric, 4>(std::move(e), data);
-    } else if (variable_count == 5) {
-        return create2<DistanceMetric, 5>(std::move(e), data);
-    } else if (variable_count == 6) {
-        return create2<DistanceMetric, 6>(std::move(e), data);
-    } else {
-        return create2<DistanceMetric, Eigen::Dynamic>(std::move(e), data);
+    /* Fixed-size instantiations let Eigen unroll the small products in
+     * Distance::evaluate. 3-5 term variables are one-kernel 2D fits, 6-7
+     * one-kernel 3D or free-sigma fits, 8-10 two-kernel 2D fits; anything
+     * larger falls back to dynamic sizes. */
+    switch (variable_count) {
+        case 3: return create2<DistanceMetric, 3>(std::move(e), data);
+        case 4: return create2<DistanceMetric, 4>(std::move(e), data);
+        case 5: return create2<DistanceMetric, 5>(std::move(e), data);
+        case 6: return create2<DistanceMetric, 6>(std::move(e), data);
+        case 7: return create2<DistanceMetric, 7>(std::move(e), data);
+        case 8: return create2<DistanceMetric, 8>(std::move(e), data);
+        case 9: return create2<DistanceMetric, 9>(std::move(e), data);
+        case 10: return create2<DistanceMetric, 10>(std::move(e), data);
+        default: return create2<DistanceMetric, Eigen::Dynamic>(std::move(e), data);
     }
 }
 

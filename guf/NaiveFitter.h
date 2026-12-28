@@ -35,6 +35,7 @@ class NaiveFitter {
 
   private:
     std::vector<std::unique_ptr<FitFunctionFactory>> function_creators;
+    std::vector<FitFunction*> functions;
     nonlinfit::sum::VariableMap variable_map;
     boost::optional<nonlinfit::sum::AbstractFunction> plane_combiner;
     nonlinfit::levmar::Fitter lm;

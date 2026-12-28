@@ -117,6 +117,41 @@ attributes measurable time to them.
   channels). The SwiftUI app now warns before *Run* when two channels name
   the same file.
 
+## Performance round 4 (2026-12-29): engine changes with identical output
+
+Reference run: the testers' settings on the Lamin B1 stack (two channels,
+100,000 frames, 1,763,928 localizations), all 14 cores, warm file cache,
+baseline engine 0.5.0.3. Every step is checked by `cmp` of the 106 MB
+localization table against a baseline run: *byte-identical* below means the
+same localizations with the same digits. The rendered PNG is not a usable
+check: two runs of the unchanged baseline already differ (mean absolute
+pixel difference 9 on the 16-bit scale) because the image's intensity
+scaling is sampled at the periodic display refresh; the images of the
+steps below differ from the baselines by less than that.
+
+| step | job time, 3 runs | localization table |
+|---|---|---|
+| baseline 0.5.0.3 | 10.0 s (10.02, 10.04, 10.18) | reference; two runs byte-identical |
+| A. fixed-size fit algebra, reusable fit functions | 9.1 s (9.08, 9.17; 10.12 with cold cache) | byte-identical |
+
+### A. Fit algebra without heap allocation, fixed sizes for two-kernel fits
+
+* `nonlinfit::Evaluation` (gradient, Hessian, positions) now carries a
+  compile-time bound of 32 variables, so Eigen keeps the storage inline:
+  no allocation per fit or per evaluation, and no blocked general kernels
+  for the dynamically sized Levenberg-Marquardt state. A function with more
+  variables is rejected with a clear error instead of growing on the heap.
+* `Distance` is instantiated with fixed sizes for 3 to 10 term variables
+  (two-kernel 2D fits have 7, which previously fell back to dynamic sizes).
+* The per-plane fit functions (terms and the window's data copy) are kept per
+  window width and metric and refilled for each spot instead of being
+  allocated and freed for every spot.
+* Profile after A (4 s sample, 14 workers at 100 %): the fits' own arithmetic
+  dominates; what remains of Eigen's blocked kernels (about 12 % of worker
+  time) are products whose inner dimension is the window width (14) or the
+  joint chunk size (8), which Eigen sends to its blocked code even at fixed
+  sizes; the pivoted 7×7 LDLT solve takes about 8 %.
+
 ## Not changed (and why)
 
 * **Eigen on Accelerate.** The fit solves 14×4 and 8×2 systems; BLAS calls

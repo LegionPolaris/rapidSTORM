@@ -24,6 +24,13 @@ class FitFunctionFactory {
     virtual MultiKernelModel fit_position() = 0;
     virtual std::unique_ptr<FitFunction> create_function(
         const fit_window::Plane& plane, bool mle) = 0;
+    /** Like create_function(), but keeps one function per window width and
+     *  metric and re-uses it for later planes. The returned function stays
+     *  owned by the factory and is valid until the next call with the same
+     *  width and metric. This avoids allocating the function, its terms and
+     *  its data copy for every spot. */
+    virtual FitFunction* reuse_function(
+        const fit_window::Plane& plane, bool mle) = 0;
     virtual Spot get_center() const = 0;
     virtual Spot get_width() const = 0;
     virtual double get_constant_background() const = 0;

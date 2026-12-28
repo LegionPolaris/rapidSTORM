@@ -41,10 +41,9 @@ NaiveFitter::NaiveFitter(
 }
 
 double NaiveFitter::fit(fit_window::PlaneStack& data, bool mle, Spot* residue_centroid, double* r_value) {
-    typedef nonlinfit::AbstractFunction<double> AbstractFunction;
-    std::vector<std::unique_ptr<FitFunction>> functions;
+    functions.clear();
     for ( fit_window::PlaneStack::iterator b = data.begin(), i = b, e = data.end(); i != e; ++i ) {
-        functions.push_back(function_creators[i-b]->create_function(*i, mle));
+        functions.push_back(function_creators[i-b]->reuse_function(*i, mle));
         plane_combiner->set_fitter( i-b, *functions.back()->abstract_function() );
     }
 

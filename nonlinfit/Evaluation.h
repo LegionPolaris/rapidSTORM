@@ -3,6 +3,7 @@
 
 #include <Eigen/Core>
 #include <iosfwd>
+#include <stdexcept>
 #include <boost/mpl/size.hpp>
 
 namespace nonlinfit {
@@ -13,13 +14,22 @@ struct Evaluation
 { 
     typedef Num Scalar;
 
+    /** Upper bound on the number of variables of any fitted function.
+     *  The vectors and matrices below are dynamically sized at run time but
+     *  carry this compile-time bound, so Eigen keeps their storage inline
+     *  (no heap allocation per evaluation or per fit) and uses its small-matrix
+     *  code paths for products and decompositions instead of the blocked
+     *  general kernels. Functions with more variables are rejected in the
+     *  constructor. */
+    static const int MaxVariables = 32;
+
     /** An Eigen vector with one row per function variable. */
     typedef Eigen::Matrix<Num, Eigen::Dynamic, 1,
-            Eigen::ColMajor | Eigen::AutoAlign> Vector;
+            Eigen::ColMajor | Eigen::AutoAlign, MaxVariables, 1> Vector;
     /** A square Eigen matrix with one row and column per function variable. */
     typedef Eigen::Matrix<
         Num, Eigen::Dynamic, Eigen::Dynamic,
-        Eigen::ColMajor | Eigen::AutoAlign> Matrix;
+        Eigen::ColMajor | Eigen::AutoAlign, MaxVariables, MaxVariables> Matrix;
 
     /** The vector \f$ -0.5 \frac{ \partial f }{ \partial p_i } \f$. 
      *  In words: Each element of this vector gives the partial derivative of #value
@@ -40,7 +50,12 @@ struct Evaluation
      *  \param varc For dynamically sized functions, the number of parameters.
      */
     Evaluation( int varc )
-        : gradient(varc,1), hessian(varc,varc) {}
+        : gradient(check_count(varc),1), hessian(varc,varc) {}
+    static int check_count( int varc ) {
+        if ( varc < 0 || varc > MaxVariables )
+            throw std::length_error("A fit function has more variables than nonlinfit supports");
+        return varc;
+    }
     /** Set all members fields to zero values. Useful for incremential 
      *  computation of the fields. */
     void set_zero() { gradient.fill(0); hessian.fill(0); value = 0; }

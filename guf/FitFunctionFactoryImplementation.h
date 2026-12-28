@@ -31,6 +31,13 @@ class FitFunctionFactoryImplementation : public FitFunctionFactory, private boos
     bool disjoint_amplitudes, laempi_fit, use_background;
     MultiKernelModel model;
 
+    struct CachedFunction {
+        int window_width;
+        bool mle;
+        std::unique_ptr<FitFunction> function;
+    };
+    std::vector<CachedFunction> cached_functions;
+
   public:
     FitFunctionFactoryImplementation(const Config& config, int kernel_count, bool use_background);
     std::vector<bool> reduction_bitset() const OVERRIDE;
@@ -42,6 +49,7 @@ class FitFunctionFactoryImplementation : public FitFunctionFactory, private boos
      *  nonlinfit::plane::SquaredDeviations otherwise.
      **/
     std::unique_ptr<FitFunction> create_function( const fit_window::Plane&, bool mle ) OVERRIDE;
+    FitFunction* reuse_function( const fit_window::Plane&, bool mle ) OVERRIDE;
 
     Kernel& get_gaussian() { assert(kernels.size() == 1); return *kernels[0]; }
     constant_background::Expression& get_background() { return *background; }
