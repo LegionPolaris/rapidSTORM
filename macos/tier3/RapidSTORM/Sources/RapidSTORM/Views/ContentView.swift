@@ -6,6 +6,7 @@ enum SidebarItem: Hashable {
     case general
     case gallery
     case job(String)
+    case archived(String)
 }
 
 struct ContentView: View {
@@ -13,6 +14,7 @@ struct ContentView: View {
     @State private var selection: SidebarItem?
     @State private var dropTargeted = false
     @State private var renameDraft = ""
+    @State private var renameFiles = false
 
     private var sectionNames: String {
         (model.config?.children.map(\.name) ?? []).joined(separator: ",")
@@ -47,12 +49,18 @@ struct ContentView: View {
             TextField("Name", text: $renameDraft)
                 .onAppear { if let name = model.jobToRename, let job = model.root.child(name) { renameDraft = model.title(of: job) } }
             Button("Rename") {
-                if let name = model.jobToRename, let job = model.root.child(name) { model.rename(job, to: renameDraft) }
+                if let name = model.jobToRename, let job = model.root.child(name) { model.rename(job, to: renameDraft, renameFiles: false) }
                 model.jobToRename = nil
+            }
+            if let name = model.jobToRename, let job = model.root.child(name), model.isFinished(job) {
+                Button("Rename Job and Files") {
+                    model.rename(job, to: renameDraft, renameFiles: true)
+                    model.jobToRename = nil
+                }
             }
             Button("Cancel", role: .cancel) { model.jobToRename = nil }
         } message: {
-            Text("The name is shown in the sidebar and window titles; the output files keep their names.")
+            Text("\"Rename Job\" changes the name in the sidebar and window titles. \"Rename Job and Files\" also renames the finished job's output files to the new name (same folder, same endings).")
         }
         .onChange(of: sectionNames, initial: true) { _, _ in
             if case .section(let name) = selection, model.config?.child(name) != nil { return }
@@ -88,6 +96,12 @@ struct ContentView: View {
         .onChange(of: model.jobs.map(\.name)) { old, new in
             // A new job gets the focus, as its tab did in the old interface.
             if let added = new.first(where: { !old.contains($0) }) { selection = .job(added) }
+        }
+        .onChange(of: model.archived.map(\.stem)) { old, new in
+            if let added = new.first(where: { !old.contains($0) }) { selection = .archived(added) }
+            if case .archived(let stem) = selection, !new.contains(stem) {
+                selection = model.config?.children.first(where: { $0.isGroup }).map { .section($0.name) }
+            }
             if case .job(let name) = selection, !new.contains(name) {
                 selection = model.config?.children.first(where: { $0.isGroup }).map { .section($0.name) }
             }
@@ -164,6 +178,19 @@ struct SidebarView: View {
                 }
                 ForEach(model.jobs) { job in
                     JobSidebarRow(job: job).tag(SidebarItem.job(job.name))
+                }
+                ForEach(model.archived) { job in
+                    HStack {
+                        Label(job.title, systemImage: "folder").lineLimit(1)
+                        Spacer()
+                        if let n = job.count { Text("\(n)").font(.caption).monospacedDigit().foregroundStyle(.secondary) }
+                    }
+                    .tag(SidebarItem.archived(job.stem))
+                    .contextMenu {
+                        Button("Run Again") { model.runAgain(job) }
+                        Button("Reprocess Localizations") { model.reprocess(job) }.disabled(job.table == nil)
+                        Button("Close") { model.closeArchivedJob(job) }
+                    }
                 }
             }
         }
@@ -308,6 +335,12 @@ struct DetailView: View {
                 }
             case .gallery:
                 GalleryView { onSelect?(.job($0.name)) }
+            case .archived(let stem):
+                if let job = model.archived.first(where: { $0.stem == stem }) {
+                    ArchivedJobPage(job: job)
+                } else {
+                    ContentUnavailableView("Job closed", systemImage: "folder")
+                }
             case .job(let name):
                 if let job = model.root.child(name) {
                     JobPage(job: job)
@@ -360,6 +393,11 @@ struct RunBar: View {
                 } else {
                     Text(model.jobs.isEmpty ? "" : "\(model.jobs.count) job(s)").foregroundStyle(.secondary)
                     Spacer()
+                    @Bindable var model = model
+                    TextField("Job name (optional)", text: $model.nextJobName)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 220)
+                        .help("Names the job and its output files: <input folder>/<name>.png, .txt, …")
                     Button("Run") { model.run() }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut("r")
@@ -371,5 +409,28 @@ struct RunBar: View {
             .padding(.vertical, 10)
             .background(.bar)
         }
+    }
+}
+
+
+/// Tool windows (batch, overlay) that are not tied to one job.
+@MainActor final class AuxWindows {
+    static let shared = AuxWindows()
+    private var windows: [String: NSWindow] = [:]
+
+    func show<V: View>(id: String, title: String, @ViewBuilder content: () -> V) {
+        if let w = windows[id] { w.makeKeyAndOrderFront(nil); return }
+        let host = NSHostingController(rootView: content())
+        let window = NSWindow(contentViewController: host)
+        window.title = title
+        window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        window.setContentSize(host.view.fittingSize)
+        window.center()
+        window.isReleasedWhenClosed = false
+        windows[id] = window
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windows[id] = nil }
+        }
+        window.makeKeyAndOrderFront(nil)
     }
 }

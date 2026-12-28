@@ -69,6 +69,17 @@ struct JobPage: View {
                 }
             }
 
+            if let mip = model.mipImages[job.name], let nsImage = mip.image {
+                Section("Maximum intensity projection") {
+                    ZoomableImageView(image: nsImage)
+                    HStack {
+                        Text(mip.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Open in Preview") { NSWorkspace.shared.open(URL(fileURLWithPath: mip.path)) }
+                    }
+                }
+            }
+
             Section {
                 NotesEditor(job: job)
             } header: {
@@ -123,7 +134,7 @@ struct JobPage: View {
 }
 
 /// Free text about a job, written to disk a moment after typing stops.
-private struct NotesEditor: View {
+struct NotesEditor: View {
     @Environment(EngineModel.self) private var model
     let job: SimparmNode
     @State private var draft = ""
@@ -166,7 +177,7 @@ extension JobPage {
     }
 }
 
-private struct Stat: View {
+struct Stat: View {
     let title: String
     let value: String
 

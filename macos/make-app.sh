@@ -34,6 +34,8 @@ mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources/rapidstorm" \
 
 # --- payload -----------------------------------------------------------------
 cp "$PREFIX/bin/rapidstorm" "$C/MacOS/rapidstorm-bin"
+cp "$(dirname "$0")/rapidstorm-batch" "$C/MacOS/rapidstorm-batch"
+chmod 755 "$C/MacOS/rapidstorm-batch"
 cp "$PREFIX/share/rapidstorm/"* "$C/Resources/rapidstorm/"
 [ -d "$PREFIX/share/doc/rapidstorm" ] && cp -R "$PREFIX/share/doc/rapidstorm" "$C/Resources/doc"
 
@@ -236,6 +238,7 @@ echo -n 'APPL????' > "$C/PkgInfo"
 find "$C/Frameworks" "$C/Resources/gm/coders" \( -name '*.dylib' -o -name '*.so' \) -print0 \
     | xargs -0 -n1 codesign --force --sign - 2>&1 | grep -v 'replacing existing signature' || true
 codesign --force --sign - "$C/MacOS/rapidstorm-bin"
+codesign --force --sign - "$C/MacOS/rapidstorm-batch"
 codesign --force --sign - "$APP"
 
 # --- checks ------------------------------------------------------------------

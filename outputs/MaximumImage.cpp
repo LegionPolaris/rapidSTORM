@@ -27,7 +27,6 @@ class MaximumImage : public Output {
     std::string filename;
     typedef dStorm::Image<unsigned short,2> Image;
     Image image;
-    image::MetaInfo<2>::Resolutions resolution;
 
     void store_results_( bool success );
   public:
@@ -86,9 +85,9 @@ void MaximumImage::store_results_( bool )
         c.do_clear = true;
         c.clear_image.background = dStorm::Pixel::Black();
         display_normalized( c, extend( image, dStorm::Image<unsigned short,display::Image::Dim>() ) );
-        for (int i = 0; i < 2; ++i)
-            if ( resolution[i].is_initialized() )
-                c.resize_image.pixel_sizes[i] = *resolution[i];
+        /* No pixel sizes: the image writer would draw a scale bar into the
+         * picture, and a projection is data on the camera's own pixel grid.
+         * The camera pixel size is in the job's settings file. */
         display::store_image(filename, c);
     }
 }
@@ -107,7 +106,6 @@ void MaximumImage::announceStormSize(const Announcement &a)
                 + Config::get_description() + ", but are required");
     }
     image = Image(t->image(0).size, 0 * camera::frame);
-    resolution = t->image(0).image_resolutions();
 }
 
 std::auto_ptr< output::OutputSource > make_maximum_image_source() {

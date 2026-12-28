@@ -63,6 +63,8 @@ struct RapidSTORMApp: App {
                     .keyboardShortcut("n")
                 Button("Load Settings…") { loadSettings() }
                     .keyboardShortcut("o")
+                Button("Open Finished Job…") { openJob() }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
                 Button("Save Settings…") { saveSettings() }
                     .keyboardShortcut("s")
                 Divider()
@@ -81,7 +83,16 @@ struct RapidSTORMApp: App {
             CommandMenu("Job") {
                 Button("Run") { model.run() }
                     .keyboardShortcut("r")
+                Button("Batch Localize…") { AuxWindows.shared.show(id: "batch", title: "Batch Localize") { BatchView().environment(model) } }
+                    .keyboardShortcut("b", modifiers: [.command, .shift])
+                Button("Reprocess Localizations") { if let job = model.focusedJob { model.reprocess(job) } }
+                    .disabled(model.focusedJob.map { !model.isFinished($0) } ?? true)
+                    .help("Feed this job's localizations file through the outputs again without fitting")
+                Button(model.projectionOutput == nil ? "Add Maximum-Intensity Projection Output" : "Maximum-Intensity Projection Output Added") { model.addProjectionOutput() }
+                    .disabled(model.projectionOutput != nil || model.config == nil)
                 Divider()
+                Button("Overlay Channels…") { AuxWindows.shared.show(id: "overlay", title: "Overlay Channels") { OverlayView().environment(model) } }
+                    .disabled(model.jobs.isEmpty && model.archived.isEmpty)
                 Button("Compare Jobs Side by Side") { compareJobs() }
                     .disabled(model.jobs.isEmpty)
                 Divider()
@@ -148,6 +159,17 @@ struct RapidSTORMApp: App {
     /// One window per job, tiled across the screen.
     private func compareJobs() {
         JobWindows.shared.compare(model.jobs, model: model)
+    }
+
+    private func openJob() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose a finished job's -settings.txt (or its result image or localizations file)."
+        if panel.runModal() == .OK {
+            for url in panel.urls { model.openArchivedJob(at: url) }
+        }
     }
 
     private func loadSettings() {

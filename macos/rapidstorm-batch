@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Headless batch localization with the rapidSTORM engine.
+
+    rapidstorm-batch [-j N] [-o OUTDIR] SETTINGS.txt STACK.tif [STACK2.tif ...]
+    rapidstorm-batch -r [-o OUTDIR] SETTINGS.txt JOB.txt [JOB2.txt ...]   (reprocess localizations)
+
+SETTINGS.txt is a settings file saved by either rapidSTORM front end (a
+job's -settings.txt works). Each stack is run as its own job with those
+settings; the input file and the output basename follow the stack (or go to
+OUTDIR when given). N jobs run at a time (default 2). Exit status is the
+number of failed jobs.
+
+This script lives next to the engine inside the app bundle:
+  rapidSTORM.app/Contents/Helpers/rapidSTORM Engine.app/Contents/MacOS/rapidstorm-batch
+(the classic app: rapidSTORM.app/Contents/MacOS/rapidstorm-batch).
+"""
+import argparse
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+
+
+def output_stem(stack, outdir):
+    """The output basename: the stack's name without its image extension (a.ome.tif -> a)."""
+    name = os.path.basename(stack)
+    for ext in (".ome.tif", ".ome.tiff", ".tif", ".tiff", ".sif", ".stk", ".txt"):
+        if name.lower().endswith(ext):
+            name = name[: -len(ext)]
+            break
+    return os.path.join(outdir or os.path.dirname(stack), name)
+
+
+def plan_lines(settings_path, stack, outdir):
+    stem = output_stem(stack, outdir)
+    lines = []
+    for raw in open(settings_path, encoding="utf-8"):
+        line = raw.rstrip("\n").strip()
+        if not line.startswith("in "):
+            continue
+        if " in InputFile in value set " in line:
+            line = line.split(" in value set ")[0] + " in value set " + stack
+        elif " in Basename in value set " in line:
+            line = line.split(" in value set ")[0] + " in value set " + stem
+        elif " in ToFile in value set " in line or " in SaveConfigFile in value set " in line:
+            # Output names are derived from the basename again.
+            line = line.split(" in value set ")[0] + " in value set "
+        elif line.endswith(" in value set "):
+            continue  # an empty choice would clear an auto-detected selection
+        lines.append("in Car " + line)
+    # A settings file saved without an input (or trimmed by hand) still needs these two.
+    chan = "in Car in Input in MultiChannel in Channels in Channel1 in InputMethod in FileMethod"
+    if not any(" in InputFile in value set " in l for l in lines):
+        lines.append(chan + " in InputFile in value set " + stack)
+    if not any(" in Basename in value set " in l for l in lines):
+        lines.append("in Car in Input in OutputBasename in Basename in value set " + stem)
+    return lines
+
+
+def run_one(engine, settings_path, stack, outdir, timeout, replay=False):
+    """Returns (stack, ok, detail)."""
+    lines = plan_lines(settings_path, stack, outdir)
+    if replay:
+        # A replay job reads a localizations file (file type STM) instead of fitting a stack.
+        lines = [l for l in lines if " in FileType in value set " not in l
+                 and " in MaximumImage in " not in l and not l.endswith("ChooseTransmission in value set MaximumImage")]
+        lines.append("in Car in Input in MultiChannel in Channels in Channel1 in InputMethod in FileMethod in FileType in value set STM")
+    p = subprocess.Popen([engine, "--SimparmControl"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    q = queue.Queue()
+
+    def reader():
+        for l in p.stdout:
+            q.put(l.rstrip("\n"))
+        q.put(None)
+    threading.Thread(target=reader, daemon=True).start()
+
+    def send(s):
+        try:
+            p.stdin.write(s + "\n")
+            p.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass    # the engine has gone; the wait loop reports what it said last
+
+    def drain(seconds):
+        out = []
+        end = time.time() + seconds
+        while time.time() < end:
+            try:
+                l = q.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if l is None:
+                break
+            out.append(l)
+        return out
+
+    send("attach"); drain(2)
+    send("reset"); send("replay_job" if replay else "localization"); drain(1)
+    for l in lines:
+        send(l)
+    out = drain(3)
+    # The file type is auto-detected when the input file is set; the saved choice is sent again after it.
+    for l in lines:
+        if " in FileType in value set " in l:
+            send(l)
+    drain(1)
+    # A refused line is reported once with the node in quotes, then once per leftover token.
+    refused = [l for l in out if l.startswith("Could not perform action")
+               and not (l.startswith("Could not perform action: Unknown node ") and "'" not in l)
+               and not l.startswith("Could not perform action: Unrecognized command")]
+    send("in Car in Run in value set 1")
+    start = time.time()
+    done = False
+    error = None
+    msg = {}
+    while time.time() - start < timeout:
+        for l in drain(1):
+            if "Progress in value set 1" in l:
+                done = True
+            # Messages arrive as blocks: declare simparmMessage / title set / message set / severity set / end
+            if l == "declare simparmMessage":
+                msg = {}
+            elif l.startswith("title set ") or l.startswith("message set ") or l.startswith("severity set "):
+                key, _, value = l.partition(" set ")
+                msg[key] = value
+            elif l == "end" and msg.get("severity") == "Error":
+                error = "%s: %s" % (msg.get("title", "Error"), msg.get("message", ""))
+            if os.environ.get("RAPIDSTORM_BATCH_DEBUG"):
+                print("   | " + l, file=sys.stderr)
+        if done or error:
+            break
+    time.sleep(1)
+    send("terminate_jobs"); send("quit")
+    try:
+        p.wait(timeout=20)
+    except Exception:
+        p.kill()
+    if error:
+        return stack, False, error
+    if not done:
+        return stack, False, "timed out after %d s" % timeout
+    return stack, True, "%d settings line(s) refused" % len(refused) if refused else "ok"
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("-j", "--jobs", type=int, default=2, help="jobs at a time (default 2)")
+    ap.add_argument("-o", "--outdir", help="write outputs here instead of next to each stack")
+    ap.add_argument("-t", "--timeout", type=int, default=24 * 3600, help="seconds per job")
+    ap.add_argument("-r", "--replay", action="store_true",
+                    help="the inputs are localization files (.txt written by rapidSTORM): run the outputs again without fitting")
+    ap.add_argument("settings")
+    ap.add_argument("stacks", nargs="+")
+    args = ap.parse_args()
+    here = os.path.dirname(os.path.abspath(__file__))
+    engine = os.environ.get("RAPIDSTORM_ENGINE") or os.path.join(here, "rapidstorm")
+    if not os.access(engine, os.X_OK):
+        sys.exit("engine launcher not found next to this script: " + engine)
+    if args.outdir:
+        os.makedirs(args.outdir, exist_ok=True)
+    stacks = [os.path.abspath(s) for s in args.stacks]
+    results = []
+    lock = threading.Lock()
+    pending = list(stacks)
+
+    def worker():
+        while True:
+            with lock:
+                if not pending:
+                    return
+                stack = pending.pop(0)
+            t0 = time.time()
+            r = run_one(engine, os.path.abspath(args.settings), stack, args.outdir and os.path.abspath(args.outdir), args.timeout, args.replay)
+            with lock:
+                results.append(r)
+                print("%s  %s  (%.0f s)  %s" % ("done " if r[1] else "FAILED", os.path.basename(stack), time.time() - t0, r[2]), flush=True)
+
+    threads = [threading.Thread(target=worker) for _ in range(max(1, args.jobs))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    failed = [r for r in results if not r[1]]
+    print("%d of %d job(s) succeeded" % (len(results) - len(failed), len(results)))
+    sys.exit(len(failed))
+
+
+if __name__ == "__main__":
+    main()

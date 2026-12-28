@@ -50,17 +50,33 @@ struct EngineLocation {
     var alerts: [SimparmMessage] = []
     private(set) var log: [String] = []
     private(set) var attached = false
-    private(set) var jobImages: [String: JobImage] = [:]
+    var jobImages: [String: JobImage] = [:]
+    /// Maximum-intensity projections, for jobs whose options include that output.
+    var mipImages: [String: JobImage] = [:]
+    /// Result-image paths after a rename of the files (the engine's tree keeps the old name).
+    var imagePathOverride: [String: String] = [:]
+    // MARK: workflow state (see EngineModel+Workflow.swift)
+    var batch: BatchState?
+    /// A title to give the next job that appears (batch entries, named runs, reprocessing).
+    var pendingJobTitle: String?
+    /// Settings to load back, as ordinary localization options, once a replay job has started.
+    var restoreAfterReplay: URL?
+    /// The run bar's job-name field; applied to the basename at Run.
+    var nextJobName = ""
+    /// Finished jobs opened from their files, without the engine.
+    var archived: [ArchivedJob] = []
+    var archivedNotes: [String: String] = [:]
+    var archivedROIs: [String: CGRect] = [:]
     /// Wall-clock start and end of each job, measured here: the engine does not report them.
     private(set) var jobTimes: [String: JobTiming] = [:]
     /// Jobs whose result image the engine is rebuilding after a display setting changed.
     private(set) var rebinning: Set<String> = []
     /// Live per-frame localization counts, one stream per job that writes a localizations file.
-    private(set) var streams: [String: LocalizationStream] = [:]
+    var streams: [String: LocalizationStream] = [:]
     /// What the options said when Run was pressed, kept per job once it appears.
-    struct RunInfo { var table: String?; var settings: String?; var basename: String? }
+    struct RunInfo { var table: String?; var settings: String?; var basename: String?; var input: String? }
     private var nextRun: RunInfo?
-    private var runInfo: [String: RunInfo] = [:]
+    var runInfo: [String: RunInfo] = [:]
     /// The job the user is looking at (sidebar selection or key job window), for menu commands.
     var focusedJobName: String?
     var focusedJob: SimparmNode? { focusedJobName.flatMap { root.child($0) } }
@@ -122,6 +138,16 @@ struct EngineLocation {
             self.runInfo[node.name] = self.nextRun
             self.nextRun = nil
             self.streams[node.name] = LocalizationStream { [weak self] in self?.tableCandidates(for: node) ?? [] }
+            if let title = self.pendingJobTitle, !title.isEmpty {
+                self.jobTitles[node.name] = title
+                self.pendingJobTitle = nil
+            }
+            self.batchNoticed(job: node.name)
+            if let restore = self.restoreAfterReplay {
+                // The options tree is a replay job's; give the user their localization options back.
+                self.restoreAfterReplay = nil
+                self.loadSettings(from: restore, announce: false)
+            }
         }
         parser.onValueChanged = { [weak self] node in
             guard let self, node.type == "ProgressEntry", let job = self.job(containing: node),
@@ -177,6 +203,10 @@ struct EngineLocation {
     func set(_ node: SimparmNode, attribute: String = "value", to value: String?) {
         if let value {
             send("\(address(node)) in \(attribute) set \(value)")
+            // Keep the local copy current at once: the engine echoes the change
+            // later, and code that runs before that (Run, batch, rename) must
+            // see the value just set, not the old one.
+            if attribute == "value" { node.attributes["value"] = value }
         } else {
             send("\(address(node)) in \(attribute) unset")
         }
@@ -273,10 +303,18 @@ struct EngineLocation {
 
     /// A file beside the job's outputs, named after its basename.
     private func sidecarPath(of job: SimparmNode, suffix: String) -> String? {
-        if let b = runInfo[job.name]?.basename, !b.isEmpty { return EngineModel.stem(of: b) + suffix }
+        guard let stem = outputStem(of: job) else { return nil }
+        return stem + suffix
+    }
+
+    /// The stem the job's files are named after: its own image path first,
+    /// since the value recorded at run time can predate the engine's reply
+    /// to a basename change.
+    func outputStem(of job: SimparmNode) -> String? {
         if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
-            return (image as NSString).deletingPathExtension + suffix
+            return (image as NSString).deletingPathExtension
         }
+        if let b = runInfo[job.name]?.basename, !b.isEmpty { return EngineModel.stem(of: b) }
         return nil
     }
 
@@ -444,6 +482,13 @@ struct EngineLocation {
     func open(_ url: URL) {
         guard attached else { pendingSettingsFiles.append(url); return }   // handled once the options are here
         let ext = url.pathExtension.lowercased()
+        // A finished job's result image or localizations file (its -settings.txt beside it) opens the job from disk.
+        let stem = (url.path as NSString).deletingPathExtension
+        if ["png", "jpg", "jpeg", "tif", "tiff", "txt"].contains(ext), !url.path.hasSuffix("-settings.txt"),
+           FileManager.default.fileExists(atPath: stem + "-settings.txt") {
+            openArchivedJob(at: url)
+            return
+        }
         if ["tif", "tiff", "sif", "stk", "ome"].contains(ext) || url.lastPathComponent.lowercased().hasSuffix(".ome.tif") {
             if let input = config?.descendant(named: "InputFile") {
                 set(input, to: url.path)
@@ -485,22 +530,37 @@ struct EngineLocation {
     var config: SimparmNode? { root.child("Car") }
 
     func run() {
+        applyNextJobName()
         nextRun = RunInfo(
             table: config?.firstDescendant { $0.name == "Table" }?.child("ToFile")?.value,
             settings: config?.descendant(named: "SaveConfigFile")?.value,
-            basename: config?.descendant(named: "Basename")?.value)
+            basename: config?.descendant(named: "Basename")?.value,
+            input: config?.descendant(named: "InputFile")?.value)
         if let runTrigger = config?.child("Run") { trigger(runTrigger) }
     }
 
     /// The job tree does not repeat the localizations file name, so take it
     /// from the options at Run time, or derive it from the image file name.
-    private func tableCandidates(for job: SimparmNode) -> [String] {
+    func tableCandidates(for job: SimparmNode) -> [String] {
         var out: [String] = []
-        if let p = runInfo[job.name]?.table, !p.isEmpty { out.append(p) }
+        // The job's own image path is authoritative: the value recorded at run
+        // time may predate the engine's reply to a basename change.
         if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
             out.append((image as NSString).deletingPathExtension + ".txt")
         }
+        if let p = runInfo[job.name]?.table, !p.isEmpty { out.append(p) }
         return out
+    }
+
+    /// The settings file a job wrote, if any of the likely places holds one.
+    func settingsPath(of job: SimparmNode) -> String? {
+        var out: [String] = []
+        if let p = job.descendant(named: "SaveConfigFile")?.value, !p.isEmpty { out.append(p) }
+        if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
+            out.append((image as NSString).deletingPathExtension + "-settings.txt")
+        }
+        if let p = runInfo[job.name]?.settings, !p.isEmpty { out.append(p) }
+        return out.first { FileManager.default.fileExists(atPath: $0) }
     }
 
     func stream(of job: SimparmNode) -> LocalizationStream? { streams[job.name] }
@@ -532,7 +592,8 @@ struct EngineLocation {
     /// Settings here, "Save job options" in the wx GUI, or the `-settings.txt`
     /// a job writes next to its results). As in the wx GUI, the file is
     /// replayed into a fresh job, so it replaces the current job options.
-    func loadSettings(from url: URL, announce: Bool = true, then: (() -> Void)? = nil) {
+    /// `mode` is the engine's job kind: "localization" fits a stack, "replay_job" reads a localizations file back through the outputs.
+    func loadSettings(from url: URL, announce: Bool = true, mode: String = "localization", then: (() -> Void)? = nil) {
         guard attached else { pendingSettingsFiles.append(url); return }
         guard let text = try? String(contentsOf: url, encoding: .utf8) else {
             alerts.append(SimparmMessage(title: "Could not read settings", message: url.path, severity: "Error"))
@@ -541,7 +602,7 @@ struct EngineLocation {
         let plan = SettingsImport.plan(fileContents: text, tree: root)
         append(log: "> loading \(plan.commands.count) settings from \(url.lastPathComponent), skipping \(plan.skipped.count)")
         send("reset")
-        send("localization")
+        send(mode)
         let logMark = log.count
         for command in plan.commands { process?.send(command) }
         importCounter += 1
@@ -552,7 +613,7 @@ struct EngineLocation {
     private func finishImport(_ n: Int) {
         if let then = pendingAcks.removeValue(forKey: n) { then(); return }
         guard let job = pendingImports.removeValue(forKey: n) else { return }
-        let refused = log[min(job.logMark, log.count)...].filter { $0.hasPrefix("Could not perform action") }
+        let refused = log[min(job.logMark, log.count)...].filter { EngineModel.isRefusal($0) }
         append(log: "settings from \(job.url.lastPathComponent): \(job.sent - refused.count) applied, \(refused.count) refused")
         job.then?()
         guard job.announce else { return }
@@ -561,6 +622,15 @@ struct EngineLocation {
             text += "\n\n\(refused.count) line(s) were not accepted by the engine, for example:\n" + refused.prefix(3).joined(separator: "\n")
         }
         alerts.append(SimparmMessage(title: "Settings loaded", message: text, severity: "Notice"))
+    }
+
+    /// A refused line makes the engine report "Unknown node 'X'" and then one
+    /// "Unknown node" or "Unrecognized command" per remaining token of that
+    /// line; only the first of those counts as the refusal.
+    static func isRefusal(_ line: String) -> Bool {
+        guard line.hasPrefix("Could not perform action") else { return false }
+        if line.hasPrefix("Could not perform action: Unknown node ") { return line.contains("'") }
+        return !line.hasPrefix("Could not perform action: Unrecognized command")
     }
 
     func terminateJobs() { send("terminate_jobs") }
@@ -609,6 +679,8 @@ struct EngineLocation {
         stop(job)
         root.children.removeAll { $0 === job }
         jobImages[job.name] = nil
+        mipImages[job.name] = nil
+        imagePathOverride[job.name] = nil
         jobTimes[job.name] = nil
         rebinning.remove(job.name)
         streams[job.name] = nil
@@ -631,13 +703,16 @@ struct EngineLocation {
     }
 
     private func refreshImages() {
+        batchPoll()
+        projectionPoll()
         for job in jobs {
             streams[job.name]?.poll()
             // A job that was already complete when its tree arrived never reports a progress change.
             if jobTimes[job.name]?.finished == nil, isFinished(job) { jobTimes[job.name]?.finished = Date() }
             loadNotes(of: job)
             loadROI(of: job)
-            guard let output = imageOutput(of: job), let path = output.child("ToFile")?.value, !path.isEmpty else { continue }
+            guard let output = imageOutput(of: job), let enginePath = output.child("ToFile")?.value, !enginePath.isEmpty else { continue }
+            let path = imagePathOverride[job.name] ?? enginePath
             let finished = isFinished(job)
             let current = jobImages[job.name]
             if !finished, let save = output.child("SaveImage") {
@@ -684,7 +759,7 @@ struct EngineLocation {
         jobImages[job.name] = JobImage(image: NSImage(contentsOfFile: path), path: path, updated: Date())
     }
 
-    private func append(log line: String) {
+    func append(log line: String) {
         log.append(line)
         if log.count > 2000 { log.removeFirst(log.count - 2000) }
     }

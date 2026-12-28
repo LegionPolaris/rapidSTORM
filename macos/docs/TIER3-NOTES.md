@@ -96,6 +96,44 @@ the ten seconds the job takes. A job without that output has no plot.
   the group opened a second main window when the app was launched by
   opening a file.
 
+* Added after mac-v0.3.0 (M3):
+  * **Batch Localize** (Job menu, ⇧⌘B). Drop or add image stacks, choose how
+    many run at a time, press *Start Batch*. Each stack becomes its own job
+    with the job options as they were when the batch started; the input file
+    and output basename follow the stack. The progress bar counts finished
+    jobs; *Cancel Remaining* leaves running jobs to finish.
+  * **Headless batch.** `rapidstorm-batch` sits next to the engine launcher
+    inside the bundle (`Contents/Helpers/rapidSTORM Engine.app/Contents/MacOS/`,
+    or `Contents/MacOS/` of the classic app): `rapidstorm-batch -j 4 -o out
+    settings.txt *.tif` runs a settings file over many stacks from a
+    terminal or a cluster script. Exit status is the number of failed jobs.
+  * **Job name** field in the run bar. A name given before *Run* titles the
+    job and names its files (`<input folder>/<name>.png`, `.txt`, …).
+  * **Rename Job and Files.** The rename dialog of a finished job offers to
+    rename its output files too (same folder, same endings).
+  * **Open Finished Job…** (File menu, ⇧⌘O) opens a job from its
+    `-settings.txt`, result image or localizations file without running it:
+    the page shows the image with the ROI and line tools, the notes, and
+    *Run Again* / *Reprocess Localizations*. Dropping such a file on the
+    window does the same.
+  * **Reprocess Localizations** (Job menu, or the page) feeds a finished job's
+    localizations file back through the outputs with the job's own settings:
+    a new image, filters or binning without fitting again. It runs as an
+    engine *replay job* (the only job kind that reads localization files; the
+    projection output is dropped since a replay has no images), and the
+    options tree is reloaded in localization mode once it starts. Outputs go
+    to `<basename>-reprocessed.*`. The headless script does the same with
+    `rapidstorm-batch -r settings.txt results.txt`.
+  * **Maximum-intensity projection.** *Job ▸ Add Maximum-Intensity Projection
+    Output* adds the engine's projection output (also under Output options ▸
+    Choose output). The job writes `<basename>-mip.tif`, the brightest value
+    of each camera pixel over the stack, and the job page shows it under the
+    result image.
+  * **Overlay Channels…** (Job menu) composites finished jobs, and jobs opened
+    from disk, as colour channels: pick a job, a colour and an opacity per
+    channel, images are scaled to the finest pixel size among them and added.
+    The colour key the engine draws under each picture is cropped away first
+    (toggle). *Export…* writes a PNG.
 * Added after mac-v0.2.0 (M2):
   * **Region of interest.** Under the result image, turn on *ROI* and drag a box
     on the picture. The box is kept per job in

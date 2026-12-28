@@ -73,12 +73,12 @@ S = up to a day, M = a few days, L = a week or more.
 | ROI box on render + zoom to ROI | | L | done | T3 shipped after mac-v0.2.0: drag to draw, "Zoom to ROI", kept per job; "Re-run on ROI" filters the localizations to the box as a new job. |
 | Job gallery | | | done | Grid of result thumbnails, click to open the job or its window. |
 | Drag/drop input files | | S–M | done | T3 shipped 2026-12-25. |
-| Naming menu (in-app name applies to files) | | | M | Job name field drives the output basename; renaming a finished job renames its files. Pairs with window/job renaming. |
-| Batch localise/render | S | | M | Queue of inputs with one settings set, run N at a time; the engine already runs jobs concurrently. A headless `rapidstorm-batch` script falls out of it. |
+| Naming menu (in-app name applies to files) | | | done | T3: job name field in the run bar drives the output basename; "Rename Job and Files" renames a finished job's outputs. |
+| Batch localise/render | S | | done | T3 Batch Localize window (N at a time, options snapshotted at start); headless `rapidstorm-batch` script shipped in both bundles. |
 | Save render as TIFF / PNG | | S | S | Engine picks the format from the extension already; add an Export… panel with format and bit depth. |
-| Load localisation list for reprocessing; open old jobs | | | M | Engine already reads its own `.txt` as an input ("Localizations file"). T3: "Reprocess…" and "Open job…" that rebuild a job page from `-settings.txt` + outputs without running. |
+| Load localisation list for reprocessing; open old jobs | | | done | T3: "Open Finished Job…" rebuilds a page from `-settings.txt` + outputs; "Reprocess Localizations" runs the `.txt` back through the outputs as a replay job (`rapidstorm-batch -r` headless). |
 | Image details in metadata (pixel size, resolution) | S–M | | | Write PNG pHYs / TIFF resolution tags and an ImageJ-readable description from the binning resolution, so Fiji opens renders with the right scale. Both tiers benefit. |
-| Multi-channel overlay / merge | | | M–L | Per-channel jobs composited in the app with per-channel LUT and opacity, aligned through the metadata above. |
+| Multi-channel overlay / merge | | | done | T3 "Overlay Channels…": per-channel colour and opacity, scaled by pixel size, additive composite, PNG export. |
 | Window/job renaming | | S | S | |
 | Window/job notes field | | | S | Stored beside the outputs as `<basename>-notes.txt`. |
 | "Engine ready" indicator overflowing | | | S | |
@@ -88,7 +88,7 @@ S = up to a day, M = a few days, L = a week or more.
 | Quick tools: ROI, line profile histogram | | L | done | Line tool on the canvas, profile in Swift Charts; reads the rendered pixels (or the table for counts). |
 | Save default startup settings | | S | S | "Save as default" to Application Support; loaded at launch. |
 | Info icons and dropdown descriptions | | S | S–M | The simparm protocol already carries `help` and per-choice `desc`; show them as help popovers and tooltips. |
-| Maximum-intensity projection of inputs | M | | S | Engine output module writes `<basename>-mip.tif` (streams the stack; 100k frames is too slow to do in Swift). T3 shows it beside the render. |
+| Maximum-intensity projection of inputs | done | | done | Engine `MaximumImage` output writes `<basename>-mip.tif`; T3 adds it from the Job menu and shows it under the render. |
 
 ## 6. Milestones
 
@@ -98,7 +98,7 @@ S = up to a day, M = a few days, L = a week or more.
 
 **M2, image tools** (done, mac-v0.3.0). ROI draw, zoom and re-run; line profile; LUT picker with new engine LUTs; output metadata; job gallery.
 
-**M3, workflow.** Batch mode; open old jobs and reprocess localisation lists; naming menu; MIP output; multi-channel overlay.
+**M3, workflow** (done, mac-v0.4.0). Batch mode and headless script; open old jobs and reprocess localisation lists; naming menu; MIP output; multi-channel overlay.
 
 **M4, performance.** Benchmark harness, profile with Instruments, apply the wins, publish before/after numbers.
 
