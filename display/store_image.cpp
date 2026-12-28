@@ -266,6 +266,13 @@ std::auto_ptr<Magick::Image> create_layer( const Change& image, int layer, quant
             for (int i = 0; i < 2; ++i)
                 pix_per_cm[i] = int( image.resize_image.pixel_sizes[i].in_dpm() * (0.01 * boost::units::si::metre) / camera::pixel );
             img->density(Magick::Geometry(pix_per_cm[0], pix_per_cm[1]));
+            /* A description in ImageJ's own form, so Fiji opens the file
+             * with the pixel size set (it reads "unit=" and the TIFF
+             * resolution tags). Written to PNG as a text chunk, which
+             * does no harm. */
+            std::stringstream desc;
+            desc << "ImageJ=1.54f\nunit=cm\n";
+            img->attribute("comment", desc.str());
         }
     }
     

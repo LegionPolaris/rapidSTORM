@@ -15,12 +15,13 @@ struct ZoomableImageView: View {
     var onRerunROI: (() -> Void)? = nil
     @State private var controller = ZoomController()
     @State private var zoom: CGFloat = 1
-    @State private var drawingROI = false
+    @State private var tool: CanvasTool = .pan
+    @State private var line: (CGPoint, CGPoint)? = nil
 
     var body: some View {
         VStack(spacing: 6) {
             ZoomableImageCanvas(image: image, controller: controller, zoom: $zoom,
-                                roi: roi ?? .constant(nil), drawMode: drawingROI && roi != nil)
+                                roi: roi ?? .constant(nil), line: $line, tool: roi == nil && tool == .roi ? .pan : tool)
                 .frame(maxWidth: .infinity)
                 .frame(height: 560)
                 .background(Color.black)
@@ -47,24 +48,33 @@ struct ZoomableImageView: View {
                 }
                 .controlSize(.small)
             }
-            if let roi {
-                HStack(spacing: 8) {
-                    Toggle(isOn: $drawingROI) { Label("ROI", systemImage: "rectangle.dashed") }
-                        .toggleStyle(.button)
-                        .help("Drag on the image to draw a region of interest (or hold ⇧ while dragging)")
+            HStack(spacing: 8) {
+                Picker("Tool", selection: $tool) {
+                    Image(systemName: "hand.draw").tag(CanvasTool.pan).help("Drag to pan")
+                    if roi != nil { Image(systemName: "rectangle.dashed").tag(CanvasTool.roi).help("Drag to draw a region of interest") }
+                    Image(systemName: "line.diagonal").tag(CanvasTool.line).help("Drag to draw a line and read its brightness profile")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                if let roi {
                     Button("Zoom to ROI") { if let r = roi.wrappedValue { controller.zoom(to: r) } }
                         .disabled(roi.wrappedValue == nil)
                         .help("Fill the view with the region")
-                    Button("Clear") { roi.wrappedValue = nil }
-                        .disabled(roi.wrappedValue == nil)
                     if let onRerunROI {
                         Button("Re-run on ROI") { onRerunROI() }
                             .disabled(roi.wrappedValue == nil)
                             .help("Run this job again with an expression filter that keeps only localizations inside the region, as a new job")
                     }
-                    Spacer()
                 }
-                .controlSize(.small)
+                Button("Clear") { roi?.wrappedValue = nil; line = nil }
+                    .disabled(roi?.wrappedValue == nil && line == nil)
+                    .help("Remove the region and the profile line")
+                Spacer()
+            }
+            .controlSize(.small)
+            if let line {
+                LineProfileView(image: image, line: line, nmPerPixel: nmPerPixel)
             }
         }
     }
@@ -115,12 +125,15 @@ struct ZoomableImageView: View {
     }
 }
 
+enum CanvasTool { case pan, roi, line }
+
 struct ZoomableImageCanvas: NSViewRepresentable {
     let image: NSImage
     let controller: ZoomController
     @Binding var zoom: CGFloat
     @Binding var roi: CGRect?
-    var drawMode: Bool
+    @Binding var line: (CGPoint, CGPoint)?
+    var tool: CanvasTool
 
     func makeNSView(context: Context) -> NSScrollView {
         let canvas = ImageCanvas()
@@ -138,6 +151,7 @@ struct ZoomableImageCanvas: NSViewRepresentable {
         sv.scrollerStyle = .overlay
         controller.scrollView = sv
         canvas.onROIChanged = { [coordinator = context.coordinator] rect in coordinator.roi.wrappedValue = rect }
+        canvas.onLineChanged = { [coordinator = context.coordinator] line in coordinator.line.wrappedValue = line }
         context.coordinator.observe(sv)
         return sv
     }
@@ -145,24 +159,27 @@ struct ZoomableImageCanvas: NSViewRepresentable {
     func updateNSView(_ sv: NSScrollView, context: Context) {
         guard let canvas = sv.documentView as? ImageCanvas else { return }
         context.coordinator.roi = $roi
+        context.coordinator.line = $line
         let changedSize = canvas.setImage(image)
         if canvas.roi != roi { canvas.roi = roi }
-        canvas.drawMode = drawMode
+        if canvas.line?.0 != line?.0 || canvas.line?.1 != line?.1 { canvas.line = line }
+        canvas.tool = tool
         if context.coordinator.needsInitialFit || changedSize {
             context.coordinator.needsInitialFit = false
             (sv as? FittingScrollView)?.fitWhenLaidOut()
         }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(zoom: $zoom, roi: $roi) }
+    func makeCoordinator() -> Coordinator { Coordinator(zoom: $zoom, roi: $roi, line: $line) }
 
     @MainActor final class Coordinator {
         var zoom: Binding<CGFloat>
         var roi: Binding<CGRect?>
+        var line: Binding<(CGPoint, CGPoint)?>
         var needsInitialFit = true
         private var tokens: [NSObjectProtocol] = []
 
-        init(zoom: Binding<CGFloat>, roi: Binding<CGRect?>) { self.zoom = zoom; self.roi = roi }
+        init(zoom: Binding<CGFloat>, roi: Binding<CGRect?>, line: Binding<(CGPoint, CGPoint)?>) { self.zoom = zoom; self.roi = roi; self.line = line }
 
         func observe(_ sv: NSScrollView) {
             sv.contentView.postsBoundsChangedNotifications = true
@@ -222,8 +239,10 @@ final class ImageCanvas: NSView {
     private var pixelSize: CGSize = .zero
     /// In image pixels, origin top left (the view is flipped, so view = pixel coordinates).
     var roi: CGRect? { didSet { needsDisplay = true } }
-    var drawMode = false { didSet { if drawMode != oldValue { window?.invalidateCursorRects(for: self) } } }
+    var line: (CGPoint, CGPoint)? { didSet { needsDisplay = true } }
+    var tool: CanvasTool = .pan { didSet { if tool != oldValue { window?.invalidateCursorRects(for: self) } } }
     var onROIChanged: ((CGRect?) -> Void)?
+    var onLineChanged: (((CGPoint, CGPoint)?) -> Void)?
 
     override var isFlipped: Bool { true }
 
@@ -240,7 +259,7 @@ final class ImageCanvas: NSView {
     }
 
     override func resetCursorRects() {
-        if drawMode { addCursorRect(bounds, cursor: .crosshair) }
+        if tool != .pan { addCursorRect(bounds, cursor: .crosshair) }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -249,6 +268,7 @@ final class ImageCanvas: NSView {
         guard let image else { return }
         NSGraphicsContext.current?.imageInterpolation = .none
         image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none])
+        if let line { drawLine(line) }
         guard let roi else { return }
         // Dim everything outside the region, then outline it one screen pixel wide.
         let outside = NSBezierPath(rect: bounds)
@@ -267,14 +287,36 @@ final class ImageCanvas: NSView {
         outline.stroke()
     }
 
+    private func drawLine(_ line: (CGPoint, CGPoint)) {
+        let magnification = enclosingScrollView?.magnification ?? 1
+        let path = NSBezierPath()
+        path.move(to: line.0)
+        path.line(to: line.1)
+        NSColor.black.withAlphaComponent(0.6).setStroke()
+        path.lineWidth = 3 / magnification
+        path.stroke()
+        NSColor.systemCyan.setStroke()
+        path.lineWidth = 1 / magnification
+        path.stroke()
+        let r = 3 / magnification
+        NSColor.systemCyan.setFill()
+        for p in [line.0, line.1] {
+            NSBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         guard let sv = enclosingScrollView else { return }
         if event.clickCount == 2 {
             if abs(sv.magnification - 1) < 0.01 { sv.magnify(toFit: bounds) } else { sv.setMagnification(1, centeredAt: convert(event.locationInWindow, from: nil)) }
             return
         }
-        if drawMode || event.modifierFlags.contains(.shift) {
+        if tool == .roi || (tool == .pan && event.modifierFlags.contains(.shift)) {
             drawROI(from: event)
+            return
+        }
+        if tool == .line {
+            drawProfileLine(from: event)
             return
         }
         // Drag to pan.
@@ -303,6 +345,19 @@ final class ImageCanvas: NSView {
         if let r = rect, r.width < 2 || r.height < 2 { rect = nil }
         roi = rect
         onROIChanged?(rect)
+    }
+
+    /// Drag out a line in image pixels; a click without a drag clears it.
+    private func drawProfileLine(from event: NSEvent) {
+        let start = clamp(convert(event.locationInWindow, from: nil))
+        var end: NSPoint? = nil
+        while let e = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), e.type == .leftMouseDragged {
+            end = clamp(convert(e.locationInWindow, from: nil))
+            line = end.map { (start, $0) }
+        }
+        if let e = end, hypot(e.x - start.x, e.y - start.y) < 2 { end = nil }
+        line = end.map { (start, $0) }
+        onLineChanged?(line)
     }
 
     private func clamp(_ p: NSPoint) -> NSPoint {

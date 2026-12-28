@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 enum SidebarItem: Hashable {
     case section(String)
     case general
+    case gallery
     case job(String)
 }
 
@@ -23,7 +24,7 @@ struct ContentView: View {
             SidebarView(selection: $selection)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230, max: 320)
         } detail: {
-            DetailView(selection: selection)
+            DetailView(selection: selection, onSelect: { selection = $0 })
         }
         .toolbar {
             ToolbarItem(placement: .navigation) { StatusBadge() }
@@ -158,6 +159,8 @@ struct SidebarView: View {
             Section("Jobs") {
                 if model.jobs.isEmpty {
                     Text("No jobs yet").foregroundStyle(.secondary)
+                } else {
+                    Label("All jobs", systemImage: "square.grid.2x2").tag(SidebarItem.gallery)
                 }
                 ForEach(model.jobs) { job in
                     JobSidebarRow(job: job).tag(SidebarItem.job(job.name))
@@ -286,6 +289,7 @@ struct JobWindow: View {
 struct DetailView: View {
     @Environment(EngineModel.self) private var model
     let selection: SidebarItem?
+    var onSelect: ((SidebarItem) -> Void)? = nil
 
     var body: some View {
         Group {
@@ -302,6 +306,8 @@ struct DetailView: View {
                 } else {
                     waiting
                 }
+            case .gallery:
+                GalleryView { onSelect?(.job($0.name)) }
             case .job(let name):
                 if let job = model.root.child(name) {
                     JobPage(job: job)

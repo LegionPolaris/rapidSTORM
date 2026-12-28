@@ -244,7 +244,16 @@ struct ChoiceRow: View {
                 if value.isEmpty || !options.contains(where: { $0.name == value }) {
                     Text("None").tag(value)
                 }
-                ForEach(options) { Text($0.title).tag($0.name) }
+                ForEach(options) { option in
+                    if node.name == "ColourScheme", let swatch = LUTSwatch.image(for: option.name) {
+                        Label { Text(option.title) } icon: { Image(nsImage: swatch) }.tag(option.name)
+                    } else {
+                        Text(option.title).tag(option.name)
+                    }
+                }
+            }
+            if node.name == "ColourScheme", let swatch = LUTSwatch.image(for: value, size: NSSize(width: 60, height: 14)) {
+                Image(nsImage: swatch).help("The colour palette of the result image")
             }
             HelpButton(node: node)
         }

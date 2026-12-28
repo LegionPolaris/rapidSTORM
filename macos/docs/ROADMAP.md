@@ -71,7 +71,7 @@ S = up to a day, M = a few days, L = a week or more.
 | Icon (test image with microscope) | | S | S | One `.icns` shared by both apps. |
 | Fix render flickering | | S–M | S | T3: reload only when the result file is complete (size stable / written then renamed), double-buffer the canvas. T1: wx image window redraw. |
 | ROI box on render + zoom to ROI | | L | done | T3 shipped after mac-v0.2.0: drag to draw, "Zoom to ROI", kept per job; "Re-run on ROI" filters the localizations to the box as a new job. |
-| Job gallery | | | M | Grid of result thumbnails, click to open the job or its window. |
+| Job gallery | | | done | Grid of result thumbnails, click to open the job or its window. |
 | Drag/drop input files | | S–M | done | T3 shipped 2026-12-25. |
 | Naming menu (in-app name applies to files) | | | M | Job name field drives the output basename; renaming a finished job renames its files. Pairs with window/job renaming. |
 | Batch localise/render | S | | M | Queue of inputs with one settings set, run N at a time; the engine already runs jobs concurrently. A headless `rapidstorm-batch` script falls out of it. |
@@ -85,7 +85,7 @@ S = up to a day, M = a few days, L = a week or more.
 | Tidy/unify GUI, label alignment | | M | S–M | One style pass per tier; T3 picker and status controls aligned with the Beginner/Expert menu. |
 | Result image fixed in its window | | S–M | S | Pan only when zoomed past fit; centred otherwise. |
 | LUT / colour palette picker, heat LUTs | M | S | S | New schemes in the engine's `viewer/colour_schemes` (viridis, inferno, fire, ice, …); pickers with swatches in both GUIs. |
-| Quick tools: ROI, line profile histogram | | L | M | Line tool on the canvas, profile in Swift Charts; reads the rendered pixels (or the table for counts). |
+| Quick tools: ROI, line profile histogram | | L | done | Line tool on the canvas, profile in Swift Charts; reads the rendered pixels (or the table for counts). |
 | Save default startup settings | | S | S | "Save as default" to Application Support; loaded at launch. |
 | Info icons and dropdown descriptions | | S | S–M | The simparm protocol already carries `help` and per-choice `desc`; show them as help popovers and tooltips. |
 | Maximum-intensity projection of inputs | M | | S | Engine output module writes `<basename>-mip.tif` (streams the stack; 100k frames is too slow to do in Swift). T3 shows it beside the render. |
@@ -96,7 +96,7 @@ S = up to a day, M = a few days, L = a week or more.
 
 **M1, quick wins** (done, mac-v0.2.0). Icon; flicker fix; engine-ready indicator; alignment pass; fixed image framing; job/window renaming and notes; Export as PNG/TIFF; default startup settings; help popovers; Tier 1 drag-and-drop and renaming; "Report a problem".
 
-**M2, image tools.** ROI draw, zoom and re-run (done); line profile; LUT picker with new engine LUTs; output metadata; job gallery.
+**M2, image tools** (done, mac-v0.3.0). ROI draw, zoom and re-run; line profile; LUT picker with new engine LUTs; output metadata; job gallery.
 
 **M3, workflow.** Batch mode; open old jobs and reprocess localisation lists; naming menu; MIP output; multi-channel overlay.
 

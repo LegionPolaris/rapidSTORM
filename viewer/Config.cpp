@@ -36,6 +36,11 @@ Config::Config()
     colourScheme.addChoice( colour_schemes::make_greyscale_factory() );
     colourScheme.addChoice( colour_schemes::make_colored_factory() );
     colourScheme.addChoice( colour_schemes::make_coordinate_factory() );
+    colourScheme.addChoice( colour_schemes::make_viridis_factory() );
+    colourScheme.addChoice( colour_schemes::make_inferno_factory() );
+    colourScheme.addChoice( colour_schemes::make_magma_factory() );
+    colourScheme.addChoice( colour_schemes::make_fire_factory() );
+    colourScheme.addChoice( colour_schemes::make_ice_factory() );
 
     close_on_completion.set_user_level(simparm::Debug);
     save_with_key.set_user_level(simparm::Intermediate);

@@ -4,6 +4,7 @@
 #include "outputs/LocalizationCounter.h"
 #include "outputs/ProgressMeter.h"
 #include "outputs/AverageImage.h"
+#include "outputs/MaximumImage.h"
 #include "outputs/TraceFilter.h"
 #include "expression/Source_decl.h"
 #include "outputs/Slicer.h"
@@ -27,6 +28,7 @@ void basic_outputs( dStorm::Config* o ) {
     o->add_output( make_progress_meter_source().release() );
     o->add_output( make_localization_counter_source().release() );
     o->add_output( make_average_image_source().release() );
+    o->add_output( make_maximum_image_source().release() );
     o->add_output( memory_cache::make_output_source().release() );
     o->add_output( make_trace_count_source().release() );
     o->add_output( slicer::make_output_source() );

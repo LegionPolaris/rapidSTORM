@@ -1,4 +1,6 @@
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 import Foundation
 import Observation
 
@@ -370,14 +372,28 @@ struct EngineLocation {
             if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
             try fm.copyItem(atPath: source, toPath: url.path)
         } else {
-            guard let image = NSImage(contentsOfFile: source),
-                  let rep = image.representations.compactMap({ $0 as? NSBitmapImageRep }).first,
-                  let data = rep.representation(using: .tiff, properties: [.compressionMethod: NSBitmapImageRep.TIFFCompression.lzw.rawValue]) else {
-                throw CocoaError(.fileWriteUnknown)
-            }
-            try data.write(to: url)
+            try writeTIFF(from: source, to: url, nmPerPixel: nmPerPixel(of: job))
         }
         append(log: "exported \(title(of: job)) image to \(url.path)")
+    }
+
+    /// An LZW TIFF with the pixel size in the resolution tags and an ImageJ
+    /// description, so Fiji opens it calibrated in nanometres.
+    private func writeTIFF(from source: String, to url: URL, nmPerPixel: CGSize?) throws {
+        guard let cgSource = CGImageSourceCreateWithURL(URL(fileURLWithPath: source) as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(cgSource, 0, nil),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.tiff.identifier as CFString, 1, nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        var tiff: [CFString: Any] = [kCGImagePropertyTIFFCompression: 5]
+        if let nm = nmPerPixel {
+            tiff[kCGImagePropertyTIFFXResolution] = 1 / nm.width
+            tiff[kCGImagePropertyTIFFYResolution] = 1 / nm.height
+            tiff[kCGImagePropertyTIFFResolutionUnit] = 1
+            tiff[kCGImagePropertyTIFFImageDescription] = "ImageJ=1.54f\nunit=nm\n"
+        }
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyTIFFDictionary: tiff] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
     }
 
     // MARK: user defaults

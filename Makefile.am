@@ -353,6 +353,7 @@ rapidstorm_SOURCES += \
     outputs/TraceFilter.h outputs/TraceFilter.cpp \
     outputs/DriftRemover.cpp outputs/DriftRemover.h \
     outputs/AverageImage.cpp outputs/AverageImage.h outputs/BasicTransmissions.cpp \
+    outputs/MaximumImage.cpp outputs/MaximumImage.h \
     outputs/LocalizationCounter.cpp outputs/LocalizationCounter.h \
     outputs/ProgressMeter.cpp \
     outputs/ProgressMeter.h \
@@ -416,6 +417,7 @@ rapidstorm_SOURCES += \
     viewer/colour_schemes/base.cpp viewer/colour_schemes/base.h \
     viewer/colour_schemes/hot.cpp viewer/colour_schemes/greyscale.cpp \
     viewer/colour_schemes/colored.cpp viewer/colour_schemes/coordinate.cpp \
+    viewer/colour_schemes/tables.cpp \
     viewer/colour_schemes/HueSaturationMixer.h viewer/colour_schemes/HueSaturationMixer.cpp
 
 libtest_plugin_a_SOURCES = \

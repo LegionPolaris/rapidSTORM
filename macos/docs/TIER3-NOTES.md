@@ -109,6 +109,19 @@ the ten seconds the job takes. A job without that output has no plot.
     `<basename>-roi` (`-roi2`, `-roi3`, … for further regions). The engine's
     localization counter in the header still counts before the filter; the
     per-frame plot and the table show the filtered set.
+  * **Line profile.** The third tool under the image draws a line; a chart
+    of the brightness along it appears below, in µm when the binning
+    resolution is known, with *Copy Values* for a spreadsheet.
+  * **Colour palettes.** The engine gained Viridis, Inferno, Magma, Fire and
+    Ice beside its hot, grey, fixed-hue and by-coordinate schemes (the wx
+    GUI gets them too). The picker shows a swatch of each.
+  * **Fiji-ready exports.** Export… as TIFF writes the pixel size in the
+    resolution tags with an ImageJ description (`unit=nm`), so Fiji opens
+    the render calibrated. The engine's own TIFF/PNG output carries the
+    pixel size in cm (ImageJ reads that too).
+  * **All jobs.** The first row under Jobs in the sidebar is a gallery of
+    every job's result image; click a card to open the job, double-click
+    for its own window.
 
 * Added in mac-v0.2.0:
   * **Job names and notes.** Rename… in the sidebar's context menu, the
