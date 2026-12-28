@@ -490,7 +490,9 @@ struct EngineLocation {
             return
         }
         if ["tif", "tiff", "sif", "stk", "ome"].contains(ext) || url.lastPathComponent.lowercased().hasSuffix(".ome.tif") {
-            if let input = config?.descendant(named: "InputFile") {
+            // With several channels, the stack fills the first channel that has no file yet.
+            let inputs = config?.descendants(where: { $0.name == "InputFile" }) ?? []
+            if let input = inputs.first(where: { ($0.value ?? "").isEmpty }) ?? inputs.first {
                 set(input, to: url.path)
             } else {
                 alerts.append(SimparmMessage(title: "No input field yet", message: "The options have not arrived from the engine; try again in a moment.", severity: "Warning"))
@@ -538,12 +540,43 @@ struct EngineLocation {
                                          message: "\((file as NSString).lastPathComponent) is the input of more than one channel. Set Input options ▸ Number of input channels to 1 unless this is intended.",
                                          severity: "Warning"))
         }
+        if let problem = missingPaths() {
+            alerts.append(SimparmMessage(title: "A file or folder does not exist", message: problem, severity: "Error"))
+            return
+        }
         nextRun = RunInfo(
             table: config?.firstDescendant { $0.name == "Table" }?.child("ToFile")?.value,
             settings: config?.descendant(named: "SaveConfigFile")?.value,
             basename: config?.descendant(named: "Basename")?.value,
             input: config?.descendant(named: "InputFile")?.value)
         if let runTrigger = config?.child("Run") { trigger(runTrigger) }
+    }
+
+    /// Input files and output folders that are not on this Mac, as a message,
+    /// or nil when every path exists. Settings saved on another computer, a
+    /// moved folder or a typo would otherwise fail inside the engine with a
+    /// bare "No such file or directory".
+    func missingPaths() -> String? {
+        guard let config else { return nil }
+        let fm = FileManager.default
+        var lines: [String] = []
+        for input in config.descendants(where: { $0.name == "InputFile" }) {
+            if let v = input.value, !v.isEmpty, !fm.fileExists(atPath: v) { lines.append("Input file: \(v)") }
+        }
+        var folders: [String] = []
+        if let base = config.descendant(named: "Basename")?.value, base.contains("/") {
+            folders.append((base as NSString).deletingLastPathComponent)
+        }
+        for n in config.descendants(where: { $0.name == "ToFile" || $0.name == "SaveConfigFile" }) {
+            if let v = n.value, v.contains("/") { folders.append((v as NSString).deletingLastPathComponent) }
+        }
+        for dir in Set(folders).sorted() where !dir.isEmpty && !fm.fileExists(atPath: dir) {
+            lines.append("Output folder: \(dir)")
+        }
+        guard !lines.isEmpty else { return nil }
+        let basename = config.descendant(named: "Basename")?.desc ?? "Output file basename"
+        return "The job was not started.\n\n" + lines.joined(separator: "\n")
+            + "\n\nChoose the input file again (or drop it on the window); the output names follow it. Or set Input options ▸ \(basename) to a folder on this Mac."
     }
 
     /// The job tree does not repeat the localizations file name, so take it
@@ -584,7 +617,7 @@ struct EngineLocation {
     private var defaultConfig: URL?
     private var pendingSettingsFiles: [URL] = []
     private var importCounter = 0
-    private struct PendingImport { let url: URL; let sent: Int; let logMark: Int; let announce: Bool; let then: (() -> Void)? }
+    private struct PendingImport { let url: URL; let sent: Int; let logMark: Int; let announce: Bool; let foreign: [String]; let then: (() -> Void)? }
     private var pendingImports: [Int: PendingImport] = [:]
     private var pendingAcks: [Int: () -> Void] = [:]
 
@@ -613,7 +646,7 @@ struct EngineLocation {
         let logMark = log.count
         for command in plan.commands { process?.send(command) }
         importCounter += 1
-        pendingImports[importCounter] = PendingImport(url: url, sent: plan.commands.count, logMark: logMark, announce: announce, then: then)
+        pendingImports[importCounter] = PendingImport(url: url, sent: plan.commands.count, logMark: logMark, announce: announce, foreign: plan.foreign, then: then)
         send("cmd \(importCounter) nop")      // the engine answers "ack N" once every line before it is processed
     }
 
@@ -627,6 +660,11 @@ struct EngineLocation {
         var text = "Applied \(job.sent - refused.count) settings from \(job.url.lastPathComponent)."
         if !refused.isEmpty {
             text += "\n\n\(refused.count) line(s) were not accepted by the engine, for example:\n" + refused.prefix(3).joined(separator: "\n")
+        }
+        if !job.foreign.isEmpty {
+            text += "\n\n\(job.foreign.count) file path(s) in the settings do not exist on this Mac and were left out, for example:\n"
+                + job.foreign.prefix(2).joined(separator: "\n")
+                + "\n\nChoose the input file (or drop it on the window); the output names follow it."
         }
         alerts.append(SimparmMessage(title: "Settings loaded", message: text, severity: "Notice"))
     }

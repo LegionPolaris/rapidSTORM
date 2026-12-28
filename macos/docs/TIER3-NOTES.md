@@ -134,6 +134,28 @@ the ten seconds the job takes. A job without that output has no plot.
     channel, images are scaled to the finest pixel size among them and added.
     The colour key the engine draws under each picture is cropped away first
     (toggle). *Export…* writes a PNG.
+* Added after mac-v0.5.0:
+  * **Dropping a stack on a channel's own *Input file* field** fills that
+    channel. A drop anywhere else on the window fills the first channel
+    that has no file yet (it used to replace channel 1 every time, so the
+    second drop made the first file "disappear").
+  * **Paths from another computer.** A settings file carries the input
+    files and the output basename of the machine it was saved on. Lines
+    whose file or folder is not on this Mac are now left out on import and
+    listed in the *Settings loaded* message; the output names then follow
+    the input file you choose. *Run* also refuses to start with a missing
+    input file or output folder and says which, instead of the engine's
+    bare "No such file or directory" (which is what showed up after adding
+    the projection output).
+  * **Plot window** for the line profile, in Fiji's layout: *Plot…* under
+    the strip opens "Plot of <job>", black line on white with *Gray Value*
+    against *Distance (pixels)* (or µm), the values as a *List* beside it,
+    *Copy*, *Save…* as CSV, a line *Width* that averages across the line as
+    Fiji's does, the colour channel to read, and *Live*, which follows the
+    line as you draw. The profile reads the 16-bit result file, so values
+    run 0–65535 as in Fiji, not the 8-bit screen copy.
+  * A click on the result image acts at once, even when the window is
+    behind another.
 * Added after mac-v0.4.0 (M4):
   * **Thread count.** A loaded settings file's `CPUNumber` is skipped, so a
     job uses every core of this Mac (the engine's default); the Expert option
@@ -157,7 +179,8 @@ the ten seconds the job takes. A job without that output has no plot.
     per-frame plot and the table show the filtered set.
   * **Line profile.** The third tool under the image draws a line; a chart
     of the brightness along it appears below, in µm when the binning
-    resolution is known, with *Copy Values* for a spreadsheet.
+    resolution is known, with *Copy Values* for a spreadsheet (and, since
+    mac-v0.5.0, *Plot…* for the Fiji-style window).
   * **Colour palettes.** The engine gained Viridis, Inferno, Magma, Fire and
     Ice beside its hot, grey, fixed-hue and by-coordinate schemes (the wx
     GUI gets them too). The picker shows a swatch of each.

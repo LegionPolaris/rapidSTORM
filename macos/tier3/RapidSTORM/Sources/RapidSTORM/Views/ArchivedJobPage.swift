@@ -29,7 +29,8 @@ struct ArchivedJobPage: View {
                 if let image {
                     ZoomableImageView(image: image,
                                       roi: Binding(get: { model.archivedROIs[job.stem] }, set: { model.setArchivedROI($0, of: job) }),
-                                      nmPerPixel: nmPerPixel)
+                                      nmPerPixel: nmPerPixel,
+                                      plotTitle: job.title)
                     HStack {
                         Text(job.image ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Spacer()

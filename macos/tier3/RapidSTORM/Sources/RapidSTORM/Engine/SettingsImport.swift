@@ -11,11 +11,17 @@ import Foundation
 ///    skipped, because it would clear an auto-detected selection;
 ///  * an output name that is only a suffix (`.txt`, `-settings.txt`), as the
 ///    GUI writes when no basename was set, is sent empty so the engine
-///    derives it from the basename again instead of taking it literally.
+///    derives it from the basename again instead of taking it literally;
+///  * an input file that is not on this Mac, or an output name or basename
+///    in a folder that is not, is left out (`foreign`): settings travel
+///    between computers, and the engine would only fail at Run time with
+///    "No such file or directory".
 enum SettingsImport {
     struct Plan {
         var commands: [String] = []
         var skipped: [String] = []
+        /// Paths from another computer (or a moved folder) that were left out.
+        var foreign: [String] = []
     }
 
     static func plan(fileContents text: String, tree root: SimparmNode) -> Plan {
@@ -39,9 +45,24 @@ enum SettingsImport {
             }
             if command == "set", leaf == "value", path.count >= 2 {
                 let entry = path[path.count - 2]
-                if (entry == "ToFile" || entry == "SaveConfigFile"), !value.isEmpty, !value.contains("/") {
-                    plan.commands.append("in Car " + path.map { "in \($0)" }.joined(separator: " ") + " set ")
+                let fm = FileManager.default
+                if entry == "InputFile", value.contains("/"), !fm.fileExists(atPath: value) {
+                    plan.foreign.append(value)
+                    plan.skipped.append(line)
                     continue
+                }
+                if entry == "Basename", value.contains("/"), !fm.fileExists(atPath: (value as NSString).deletingLastPathComponent) {
+                    plan.foreign.append(value)
+                    plan.skipped.append(line)
+                    continue
+                }
+                if (entry == "ToFile" || entry == "SaveConfigFile"), !value.isEmpty {
+                    let folderMissing = value.contains("/") && !fm.fileExists(atPath: (value as NSString).deletingLastPathComponent)
+                    if folderMissing { plan.foreign.append(value) }
+                    if !value.contains("/") || folderMissing {
+                        plan.commands.append("in Car " + path.map { "in \($0)" }.joined(separator: " ") + " set ")
+                        continue
+                    }
                 }
             }
             plan.commands.append("in Car " + line)

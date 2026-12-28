@@ -13,7 +13,10 @@ struct ZoomableImageView: View {
     var nmPerPixel: CGSize? = nil
     /// Offered as a button when set: run the job again on the region only.
     var onRerunROI: (() -> Void)? = nil
+    /// Names the profile plot window ("Plot of <title>").
+    var plotTitle = "image"
     @State private var controller = ZoomController()
+    @State private var plot = ProfilePlotModel()
     @State private var zoom: CGFloat = 1
     @State private var tool: CanvasTool = .pan
     @State private var line: (CGPoint, CGPoint)? = nil
@@ -74,7 +77,7 @@ struct ZoomableImageView: View {
             }
             .controlSize(.small)
             if let line {
-                LineProfileView(image: image, line: line, nmPerPixel: nmPerPixel)
+                LineProfileView(image: image, line: line, nmPerPixel: nmPerPixel, plot: plot, title: plotTitle)
             }
         }
     }
@@ -304,6 +307,10 @@ final class ImageCanvas: NSView {
             NSBezierPath(ovalIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)).fill()
         }
     }
+
+    /// A click on the picture acts at once, even when the window is behind
+    /// another; otherwise the first click only brings the window forward.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
         guard let sv = enclosingScrollView else { return }

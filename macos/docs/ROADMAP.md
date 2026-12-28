@@ -85,7 +85,7 @@ S = up to a day, M = a few days, L = a week or more.
 | Tidy/unify GUI, label alignment | | M | S–M | One style pass per tier; T3 picker and status controls aligned with the Beginner/Expert menu. |
 | Result image fixed in its window | | S–M | S | Pan only when zoomed past fit; centred otherwise. |
 | LUT / colour palette picker, heat LUTs | M | S | S | New schemes in the engine's `viewer/colour_schemes` (viridis, inferno, fire, ice, …); pickers with swatches in both GUIs. |
-| Quick tools: ROI, line profile histogram | | L | done | Line tool on the canvas, profile in Swift Charts; reads the rendered pixels (or the table for counts). |
+| Quick tools: ROI, line profile histogram | | L | done | Line tool on the canvas, profile in Swift Charts from the 16-bit result file; *Plot…* opens a Fiji-style plot window (list, copy, save, line width, live). |
 | Save default startup settings | | S | S | "Save as default" to Application Support; loaded at launch. |
 | Info icons and dropdown descriptions | | S | S–M | The simparm protocol already carries `help` and per-choice `desc`; show them as help popovers and tooltips. |
 | Maximum-intensity projection of inputs | done | | done | Engine `MaximumImage` output writes `<basename>-mip.tif`; T3 adds it from the Job menu and shows it under the render. |

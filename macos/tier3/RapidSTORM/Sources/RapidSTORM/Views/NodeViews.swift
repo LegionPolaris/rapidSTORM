@@ -348,6 +348,16 @@ struct FileRow: View {
         .onAppear { draft = node.value ?? "" }
         .onChange(of: node.value) { _, v in draft = v ?? "" }
         .onChange(of: focused) { _, now in if !now { commit() } }
+        // A file dropped on this field goes into this entry (the window's own
+        // drop target would put a stack into the first channel every time).
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard !isOutput, let p = providers.first else { return false }
+            _ = p.loadObject(ofClass: URL.self) { url, _ in
+                guard let url else { return }
+                Task { @MainActor in model.set(node, to: url.path) }
+            }
+            return true
+        }
     }
 
     private func commit() {

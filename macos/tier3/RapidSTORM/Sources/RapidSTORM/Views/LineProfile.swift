@@ -1,101 +1,380 @@
 import AppKit
 import Charts
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Brightness along a line drawn on the result image, one sample per
-/// image pixel of length, from the rendered picture.
+/// The pixels of a result image as 16-bit RGB, read once per image.
+/// Result PNGs are 16-bit, so the profile keeps the full range (0–65535)
+/// instead of the 8-bit values the screen shows.
+final class PixelBuffer {
+    let width: Int, height: Int
+    let samples: [UInt16]   // RGBA, 4 per pixel, rows top-down
+    let depth16: Bool
+
+    private init(width: Int, height: Int, samples: [UInt16], depth16: Bool) {
+        self.width = width; self.height = height; self.samples = samples; self.depth16 = depth16
+    }
+
+    private static var cache: (image: ObjectIdentifier, size: NSSize, buffer: PixelBuffer)?
+
+    static func of(_ image: NSImage) -> PixelBuffer? {
+        if let c = cache, c.image == ObjectIdentifier(image), c.size == image.size { return c.buffer }
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let w = cg.width, h = cg.height
+        guard w > 0, h > 0 else { return nil }
+        let space = CGColorSpaceCreateDeviceRGB()
+        var samples = [UInt16](repeating: 0, count: w * h * 4)
+        var depth16 = true
+        let drawn = samples.withUnsafeMutableBytes { raw -> Bool in
+            guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 16, bytesPerRow: w * 8, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        if !drawn {
+            // No 16-bit context here: fall back to 8 bits, scaled to the same range.
+            depth16 = false
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            let ok = bytes.withUnsafeMutableBytes { raw -> Bool in
+                guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                return true
+            }
+            guard ok else { return nil }
+            for i in 0..<bytes.count { samples[i] = UInt16(bytes[i]) * 257 }
+        }
+        // A bitmap context stores its rows top-down, as the image does.
+        let buffer = PixelBuffer(width: w, height: h, samples: samples, depth16: depth16)
+        cache = (ObjectIdentifier(image), image.size, buffer)
+        return buffer
+    }
+
+    /// Value at an image pixel (origin top left) for one channel choice.
+    func value(x: Int, y: Int, channel: ProfileChannel) -> Double? {
+        guard x >= 0, x < width, y >= 0, y < height else { return nil }
+        let o = (y * width + x) * 4
+        let r = Double(samples[o]), g = Double(samples[o + 1]), b = Double(samples[o + 2])
+        switch channel {
+        case .mean: return (r + g + b) / 3
+        case .red: return r
+        case .green: return g
+        case .blue: return b
+        case .max: return Swift.max(r, g, b)
+        }
+    }
+}
+
+enum ProfileChannel: String, CaseIterable, Identifiable {
+    case mean = "Mean", red = "Red", green = "Green", blue = "Blue", max = "Brightest"
+    var id: String { rawValue }
+}
+
+/// Brightness along a line drawn on the result image, one sample per image
+/// pixel of length, averaged across the line's width as in Fiji's Plot Profile.
 struct LineProfile {
     struct Sample: Identifiable {
         let id: Int
         let distance: Double   // along the line, in image pixels
-        let value: Double      // 0–255 mean of red, green and blue
+        let value: Double      // gray value, 0–65535
     }
 
     let samples: [Sample]
+    let width: Int
+    let channel: ProfileChannel
 
-    static func sample(_ image: NSImage, from a: CGPoint, to b: CGPoint) -> LineProfile? {
-        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        let width = cg.width, height = cg.height
-        guard width > 0, height > 0 else { return nil }
-        // Draw into a known 8-bit RGBA layout, whatever the source's format.
-        let space = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              ctx.data != nil else { return nil }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let bytes = ctx.data!.bindMemory(to: UInt8.self, capacity: width * height * 4)
+    static func sample(_ image: NSImage, from a: CGPoint, to b: CGPoint, width: Int = 1, channel: ProfileChannel = .mean) -> LineProfile? {
+        guard let pixels = PixelBuffer.of(image) else { return nil }
         let length = hypot(b.x - a.x, b.y - a.y)
         let count = max(Int(length.rounded()), 1)
+        let dx = length > 0 ? (b.x - a.x) / length : 1, dy = length > 0 ? (b.y - a.y) / length : 0
+        let nx = -dy, ny = dx   // unit normal, for the width
+        let w = max(width, 1)
         var samples: [Sample] = []
         samples.reserveCapacity(count + 1)
         for i in 0...count {
             let t = Double(i) / Double(count)
-            let x = Int((a.x + (b.x - a.x) * t).rounded(.down)), yTop = Int((a.y + (b.y - a.y) * t).rounded(.down))
-            guard x >= 0, x < width, yTop >= 0, yTop < height else { continue }
-            let y = height - 1 - yTop   // the image's origin is top left, CoreGraphics' bottom left
-            let o = (y * width + x) * 4
-            let v = (Double(bytes[o]) + Double(bytes[o + 1]) + Double(bytes[o + 2])) / 3
-            samples.append(Sample(id: i, distance: length * t, value: v))
+            let cx = a.x + (b.x - a.x) * t, cy = a.y + (b.y - a.y) * t
+            var sum = 0.0, n = 0
+            for k in 0..<w {
+                let offset = Double(k) - Double(w - 1) / 2
+                let x = Int((cx + nx * offset).rounded(.down)), y = Int((cy + ny * offset).rounded(.down))
+                if let v = pixels.value(x: x, y: y, channel: channel) { sum += v; n += 1 }
+            }
+            guard n > 0 else { continue }
+            samples.append(Sample(id: i, distance: length * t, value: sum / Double(n)))
         }
-        return LineProfile(samples: samples)
+        return LineProfile(samples: samples, width: w, channel: channel)
     }
 
-    func tsv(nmPerPixel: CGSize?) -> String {
-        var text = nmPerPixel == nil ? "distance_px\tbrightness\n" : "distance_px\tdistance_nm\tbrightness\n"
+    var minValue: Double { samples.map(\.value).min() ?? 0 }
+    var maxValue: Double { samples.map(\.value).max() ?? 0 }
+    var meanValue: Double { samples.isEmpty ? 0 : samples.map(\.value).reduce(0, +) / Double(samples.count) }
+
+    func table(nmPerPixel: CGSize?, separator: String) -> String {
+        var text = nmPerPixel == nil ? "distance_px\(separator)gray_value\n" : "distance_px\(separator)distance_um\(separator)gray_value\n"
         for s in samples {
             if let nm = nmPerPixel {
-                text += String(format: "%.1f\t%.1f\t%.1f\n", s.distance, s.distance * nm.width, s.value)
+                text += String(format: "%.1f\(separator)%.4f\(separator)%.1f\n", s.distance, s.distance * nm.width / 1000, s.value)
             } else {
-                text += String(format: "%.1f\t%.1f\n", s.distance, s.value)
+                text += String(format: "%.1f\(separator)%.1f\n", s.distance, s.value)
             }
         }
         return text
     }
 }
 
-/// The profile chart under the image, with the line's length and a copy button.
+/// What a profile plot follows: the image and line of one canvas, the line
+/// width and channel the user chose, and whether the plot window is live.
+@Observable @MainActor final class ProfilePlotModel {
+    var image: NSImage?
+    var line: (CGPoint, CGPoint)?
+    var width = 1
+    var channel: ProfileChannel = .mean
+    /// Live follows the line as it is drawn; off keeps the plot as it was.
+    var live = true
+    var profile: LineProfile?
+    var nmPerPixel: CGSize?
+    var title = "Plot"
+
+    func follow(image: NSImage, line: (CGPoint, CGPoint), nmPerPixel: CGSize?) {
+        self.image = image
+        self.line = line
+        self.nmPerPixel = nmPerPixel
+        if live { recompute() }
+    }
+
+    func recompute() {
+        guard let image, let line else { profile = nil; return }
+        profile = LineProfile.sample(image, from: line.0, to: line.1, width: width, channel: channel)
+    }
+
+    var lengthText: String {
+        guard let line else { return "" }
+        let px = hypot(line.1.x - line.0.x, line.1.y - line.0.y)
+        if let nm = nmPerPixel { return String(format: "%.0f px (%.2f µm)", px, px * nm.width / 1000) }
+        return String(format: "%.0f px", px)
+    }
+}
+
+/// The strip under the image: a small plot, the line's length, width and
+/// channel, and the way to the full plot window.
 struct LineProfileView: View {
     let image: NSImage
     let line: (CGPoint, CGPoint)
     let nmPerPixel: CGSize?
+    let plot: ProfilePlotModel
+    let title: String
 
     var body: some View {
-        let profile = LineProfile.sample(image, from: line.0, to: line.1)
+        @Bindable var plot = plot
         VStack(alignment: .leading, spacing: 4) {
-            if let profile {
-                Chart(profile.samples) { s in
-                    LineMark(x: .value("Distance", distance(s.distance)), y: .value("Brightness", s.value))
-                        .interpolationMethod(.monotone)
-                }
-                .chartXAxisLabel(nmPerPixel == nil ? "Distance (px)" : "Distance (µm)")
-                .chartYAxisLabel("Brightness")
-                .chartYScale(domain: 0...255)
-                .frame(height: 140)
-                HStack {
-                    Text("Profile: \(profile.samples.count) samples over \(lengthText)")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Copy Values") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(profile.tsv(nmPerPixel: nmPerPixel), forType: .string)
+            if let profile = plot.profile {
+                ProfileChart(profile: profile, nmPerPixel: nmPerPixel, compact: true)
+                    .frame(height: 150)
+                Text("\(profile.samples.count) samples over \(plot.lengthText); min \(Int(profile.minValue)), max \(Int(profile.maxValue)), mean \(Int(profile.meanValue))")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Stepper("Width \(plot.width) px", value: $plot.width, in: 1...500)
+                        .help("Average the profile across this many pixels either side of the line, as Fiji's line width does")
+                    Picker("Channel", selection: $plot.channel) {
+                        ForEach(ProfileChannel.allCases) { Text($0.rawValue).tag($0) }
                     }
-                    .controlSize(.small)
-                    .help("Copy the profile as tab-separated text for a spreadsheet")
+                    .fixedSize()
+                    .help("Which colour channel of the result image to read; Mean averages red, green and blue")
+                    Spacer()
+                    Button("Copy Values") { copy(profile) }
+                        .help("Copy the profile as tab-separated text for a spreadsheet")
+                    Button("Plot…") { ProfilePlotWindows.shared.show(plot, title: title) }
+                        .help("Open the profile in its own window, with the list of values")
                 }
+                .controlSize(.small)
             } else {
                 Text("Could not read the image pixels").foregroundStyle(.secondary)
             }
         }
+        .onChange(of: [line.0.x, line.0.y, line.1.x, line.1.y], initial: true) { _, _ in
+            plot.title = title
+            plot.follow(image: image, line: line, nmPerPixel: nmPerPixel)
+        }
+        .onChange(of: image) { _, now in plot.follow(image: now, line: line, nmPerPixel: nmPerPixel) }
+        .onChange(of: plot.width) { _, _ in plot.recompute() }
+        .onChange(of: plot.channel) { _, _ in plot.recompute() }
+    }
+
+    private func copy(_ profile: LineProfile) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(profile.table(nmPerPixel: nmPerPixel, separator: "\t"), forType: .string)
+    }
+}
+
+/// The plot itself, drawn as Fiji draws it: black line on white, framed
+/// axes, "Distance (pixels)" against "Gray Value".
+struct ProfileChart: View {
+    let profile: LineProfile
+    let nmPerPixel: CGSize?
+    var compact = false
+    var inMicrons = false
+
+    var body: some View {
+        let top = niceCeiling(profile.maxValue)
+        Chart(profile.samples) { s in
+            LineMark(x: .value("Distance", distance(s.distance)), y: .value("Gray Value", s.value))
+                .foregroundStyle(.black)
+                .lineStyle(StrokeStyle(lineWidth: 1))
+        }
+        .chartXAxisLabel(inMicrons ? "Distance (µm)" : "Distance (pixels)", alignment: .center)
+        .chartYAxisLabel("Gray Value", position: .leading, alignment: .center)
+        .chartYScale(domain: 0...top)
+        .chartXAxis {
+            AxisMarks(position: .bottom, values: .automatic(desiredCount: compact ? 5 : 8)) {
+                AxisGridLine().foregroundStyle(Color.gray.opacity(0.3))
+                AxisTick(length: 5).foregroundStyle(.black)
+                AxisValueLabel().foregroundStyle(.black)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: compact ? 4 : 7)) {
+                AxisGridLine().foregroundStyle(Color.gray.opacity(0.3))
+                AxisTick(length: 5).foregroundStyle(.black)
+                AxisValueLabel().foregroundStyle(.black)
+            }
+        }
+        .chartPlotStyle { $0.background(Color.white).border(Color.black, width: 1) }
+        .padding(compact ? 4 : 12)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
     }
 
     private func distance(_ px: Double) -> Double {
-        if let nm = nmPerPixel { return px * nm.width / 1000 }
+        if inMicrons, let nm = nmPerPixel { return px * nm.width / 1000 }
         return px
     }
 
-    private var lengthText: String {
-        let px = hypot(line.1.x - line.0.x, line.1.y - line.0.y)
-        if let nm = nmPerPixel { return String(format: "%.0f px (%.2f µm)", px, px * nm.width / 1000) }
-        return String(format: "%.0f px", px)
+    /// A round upper bound a little above the data, so peaks do not touch the frame.
+    private func niceCeiling(_ v: Double) -> Double {
+        guard v > 0 else { return 1 }
+        let raised = v * 1.04
+        let magnitude = pow(10, floor(log10(raised)))
+        for step in [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0] where step * magnitude >= raised { return step * magnitude }
+        return 10 * magnitude
+    }
+}
+
+/// The plot window: Fiji's "Plot of …" with List, Copy, Save and Live.
+struct ProfilePlotWindow: View {
+    let plot: ProfilePlotModel
+    @State private var showList = false
+    @State private var inMicrons = false
+
+    var body: some View {
+        @Bindable var plot = plot
+        VStack(spacing: 0) {
+            if let profile = plot.profile {
+                HStack(spacing: 12) {
+                    Text(String(format: "n=%d  min=%.0f  max=%.0f  mean=%.1f", profile.samples.count, profile.minValue, profile.maxValue, profile.meanValue))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("length \(plot.lengthText), width \(profile.width) px, \(profile.channel.rawValue.lowercased())")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                HSplitView {
+                    ProfileChart(profile: profile, nmPerPixel: plot.nmPerPixel, inMicrons: inMicrons && plot.nmPerPixel != nil)
+                        .frame(minWidth: 420, minHeight: 300)
+                    if showList {
+                        ProfileList(profile: profile, nmPerPixel: plot.nmPerPixel)
+                            .frame(minWidth: plot.nmPerPixel == nil ? 200 : 290, idealWidth: 300)
+                    }
+                }
+            } else {
+                ContentUnavailableView("No profile", systemImage: "chart.xyaxis.line",
+                                       description: Text("Draw a line on the result image with the line tool."))
+                    .frame(minWidth: 640, minHeight: 300)
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Toggle("List", isOn: $showList).toggleStyle(.button)
+                    .help("Show the values as a table beside the plot")
+                Button("Copy") { copy() }.disabled(plot.profile == nil)
+                    .help("Copy the values as tab-separated text")
+                Button("Save…") { save() }.disabled(plot.profile == nil)
+                    .help("Save the values as a CSV file")
+                Divider().frame(height: 16)
+                Stepper("Width \(plot.width) px", value: $plot.width, in: 1...500)
+                    .help("Average across this many pixels either side of the line")
+                Picker("", selection: $plot.channel) {
+                    ForEach(ProfileChannel.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .fixedSize()
+                if plot.nmPerPixel != nil {
+                    Toggle("µm", isOn: $inMicrons).toggleStyle(.button)
+                        .help("Show the distance in micrometres instead of pixels")
+                }
+                Spacer()
+                Toggle("Live", isOn: $plot.live).toggleStyle(.button).tint(.red)
+                    .help("Follow the line as it is drawn; off keeps this plot while you draw another")
+            }
+            .controlSize(.small)
+            .padding(10)
+        }
+        .onChange(of: plot.width) { _, _ in plot.recompute() }
+        .onChange(of: plot.channel) { _, _ in plot.recompute() }
+        .onChange(of: plot.live) { _, now in if now { plot.recompute() } }
+    }
+
+    private func copy() {
+        guard let profile = plot.profile else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(profile.table(nmPerPixel: plot.nmPerPixel, separator: "\t"), forType: .string)
+    }
+
+    private func save() {
+        guard let profile = plot.profile else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = plot.title.replacingOccurrences(of: "Plot of ", with: "") + "-profile.csv"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? profile.table(nmPerPixel: plot.nmPerPixel, separator: ",").write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+/// The values as a table, like Fiji's List.
+struct ProfileList: View {
+    let profile: LineProfile
+    let nmPerPixel: CGSize?
+
+    var body: some View {
+        Table(profile.samples) {
+            TableColumn("X (px)") { Text(String(format: "%.1f", $0.distance)).monospacedDigit() }.width(min: 60, ideal: 70)
+            TableColumn(nmPerPixel == nil ? "" : "X (µm)") { s in
+                Text(nmPerPixel.map { String(format: "%.3f", s.distance * $0.width / 1000) } ?? "").monospacedDigit()
+            }.width(min: nmPerPixel == nil ? 0 : 60, ideal: nmPerPixel == nil ? 0 : 70)
+            TableColumn("Y") { Text(String(format: "%.1f", $0.value)).monospacedDigit() }.width(min: 70, ideal: 90)
+        }
+        .font(.system(.caption, design: .monospaced))
+    }
+}
+
+/// One plot window per canvas; a second Plot… brings it forward.
+@MainActor final class ProfilePlotWindows {
+    static let shared = ProfilePlotWindows()
+    private var windows: [ObjectIdentifier: NSWindow] = [:]
+
+    func show(_ plot: ProfilePlotModel, title: String) {
+        let key = ObjectIdentifier(plot)
+        if let w = windows[key] { w.title = "Plot of \(title)"; w.makeKeyAndOrderFront(nil); return }
+        let host = NSHostingController(rootView: ProfilePlotWindow(plot: plot))
+        let window = NSWindow(contentViewController: host)
+        window.title = "Plot of \(title)"
+        window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        window.setContentSize(NSSize(width: 800, height: 480))
+        window.center()
+        window.isReleasedWhenClosed = false
+        windows[key] = window
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windows[key] = nil }
+        }
+        window.makeKeyAndOrderFront(nil)
     }
 }
