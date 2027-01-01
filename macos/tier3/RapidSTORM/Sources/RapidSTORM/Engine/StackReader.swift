@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Frames of an image stack, read through the bundled `rapidstorm-stack`
 /// helper (libtiff, as the engine uses: ImageIO cannot decode the OME-TIFF
@@ -96,7 +98,71 @@ enum StackReader {
         return image
     }
 
-    /// The maximum of every pixel over all frames, written as a 16-bit TIFF.
+    /// A picture for the screen: a 16-bit grey file (the raw projection) is
+    /// stretched between the darkest 0.01 % and the brightest 0.05 % of its
+    /// pixels, so one hot pixel cannot darken the rest; any other file as is.
+    static func displayImage(ofFile path: String) -> NSImage? {
+        if let image = stretched(tiff: path) { return image }
+        return NSImage(contentsOfFile: path)
+    }
+
+    /// The stretched picture written as an 8-bit PNG, for looking at.
+    static func writeStretchedPNG(fromTIFF path: String, to url: URL) throws {
+        guard let image = stretched(tiff: path), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw Failure(message: "Could not read the projection.")
+        }
+        CGImageDestinationAddImage(dest, cg, nil)
+        guard CGImageDestinationFinalize(dest) else { throw Failure(message: "Could not write \(url.lastPathComponent).") }
+    }
+
+    private static func stretched(tiff path: String) -> NSImage? {
+        guard let (values, w, h) = samples16(ofFile: path), !values.isEmpty else { return nil }
+        var histogram = [Int](repeating: 0, count: 65536)
+        for v in values { histogram[Int(v)] += 1 }
+        func percentile(_ fraction: Double) -> Int {
+            var seen = 0
+            let target = max(1, Int(Double(values.count) * fraction))
+            for (v, n) in histogram.enumerated() { seen += n; if seen >= target { return v } }
+            return 65535
+        }
+        let low = percentile(0.0001), high = max(percentile(0.9995), low + 1)
+        let scale = 255.0 / Double(high - low)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8,
+                                         samplesPerPixel: 1, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceWhite,
+                                         bytesPerRow: w, bitsPerPixel: 8), let bytes = rep.bitmapData else { return nil }
+        for i in 0..<(w * h) {
+            let v = (Double(Int(values[i]) - low) * scale).rounded()
+            bytes[i] = UInt8(min(max(v, 0), 255))
+        }
+        let image = NSImage(size: NSSize(width: w, height: h))
+        image.addRepresentation(rep)
+        return image
+    }
+
+    /// The 16-bit samples of a single-channel 16-bit image file, row-major; nil for any other file.
+    private static func samples16(ofFile path: String) -> (values: [UInt16], width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              cg.bitsPerComponent == 16, cg.bitsPerPixel == 16,
+              let data = cg.dataProvider?.data as Data? else { return nil }
+        let w = cg.width, h = cg.height, stride = cg.bytesPerRow
+        guard data.count >= stride * h else { return nil }
+        let little = cg.byteOrderInfo == .order16Little
+        var out = [UInt16](repeating: 0, count: w * h)
+        data.withUnsafeBytes { raw in
+            let p = raw.bindMemory(to: UInt8.self)
+            for y in 0..<h {
+                for x in 0..<w {
+                    let o = y * stride + x * 2
+                    out[y * w + x] = little ? UInt16(p[o]) | UInt16(p[o + 1]) << 8 : UInt16(p[o]) << 8 | UInt16(p[o + 1])
+                }
+            }
+        }
+        return (out, w, h)
+    }
+
+    /// The maximum of every pixel over all frames, written as a 16-bit TIFF of the raw counts.
     static func projection(of path: String, to output: String, progress: @escaping @Sendable (Double) -> Void) async throws {
         _ = try await run(["mip", path, output]) { line in
             let parts = line.split(separator: " ")

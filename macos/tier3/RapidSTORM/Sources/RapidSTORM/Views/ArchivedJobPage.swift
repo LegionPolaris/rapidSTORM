@@ -90,7 +90,7 @@ struct ArchivedJobPage: View {
                 .formStyle(.grouped)
                 Divider()
                 VStack(alignment: .leading, spacing: 16) {
-                    Stat(title: "Localizations", value: job.count.map { "\($0)" } ?? "–")
+                    Stat(title: "Localizations", value: job.count.map { "\($0)" } ?? (job.table == nil ? "–" : "counting…"))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Settings").font(.caption).foregroundStyle(.secondary)
                         Text((job.settings as NSString).lastPathComponent).font(.callout).lineLimit(3).help(job.settings)

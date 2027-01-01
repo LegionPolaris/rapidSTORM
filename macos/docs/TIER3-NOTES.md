@@ -112,7 +112,7 @@ the ten seconds the job takes. A job without that output has no plot.
   * **Rename Job and Files.** The rename dialog of a finished job offers to
     rename its output files too (same folder, same endings).
   * **Open Finished Job…** (File menu, ⇧⌘O) opens a job from its
-    `-settings.txt`, result image or localizations file without running it:
+    `_settings.txt`, result image or `_loclist.txt` without running it:
     the page shows the image with the ROI and line tools, the notes, and
     *Run Again* / *Reprocess Localizations*. Dropping such a file on the
     window does the same.
@@ -126,7 +126,7 @@ the ten seconds the job takes. A job without that output has no plot.
     `rapidstorm-batch -r settings.txt results.txt`.
   * **Maximum-intensity projection.** *Job ▸ Add Maximum-Intensity Projection
     Output* adds the engine's projection output (also under Output options ▸
-    Choose output). The job writes `<basename>-mip.tif`, the brightest value
+    Choose output). The job writes `<basename>_MIP.tif`, the brightest value
     of each camera pixel over the stack, and the job page shows it under the
     result image.
   * **Overlay Channels…** (Job menu) composites finished jobs, and jobs opened
@@ -327,6 +327,57 @@ and running it gives a localisations file byte-identical to the one the
 original run wrote.
 * Quitting the app quits the engine (it is sent `quit` and given three
   seconds before being terminated).
+
+* Added for the testers' round 5 (0.5.0.5):
+  * **File names.** Every file of a job follows the input's name, then the
+    minimum localization strength when one is set, then (for the render) the
+    pixel size: `<input>_minloc=1000_10nmpx_loc.png`,
+    `<input>_minloc=1000_loclist.txt`, `<input>_minloc=1000_settings.txt`;
+    the projection is `<input>_MIP.tif` (it does not depend on the threshold).
+    The engine's own defaults changed with it (`_settings.txt`,
+    `_loclist.txt`, `_MIP.tif` in `job/Config.cpp`,
+    `localization_file/writer.cpp`, `outputs/MaximumImage.cpp`), so the wx GUI
+    and the command line write the same names. `EngineModel.baseStem(ofOutput:)`
+    takes any of these back to the stem, and `settingsFile(forStem:)` /
+    `tableFile(forStem:)` accept the older `-settings.txt` and `.txt` too, so
+    jobs from earlier builds (and from Windows) still open. The "_minloc" tag
+    comes from `FitJudgingMethod`'s chosen child's `AmplitudeThreshold`, so
+    `applyNamingDefaults()` also runs when either changes.
+  * **Output files box** rewritten: one row per picture (Localised render,
+    Projection) with the name (without extension; type or *Choose…*, an
+    arrow button goes back to the automatic name) and the formats as check
+    boxes, always visible and greyed while the projection is off; the
+    localizations and settings names as captions. The engine's own
+    "Save image to", "Write localizations to", "Write maximum projection to"
+    and "Job options file" entries are hidden on the options page
+    (`coveredByFilesBox`), not on job pages.
+  * **Projection brightness.** One hot pixel set the whole stretch before,
+    leaving the rest of the picture black. The engine's `display_normalized`
+    now saturates the brightest 0.01 % of the pixels (at least ten), and
+    `rapidstorm-stack mip` writes the raw maxima (as Fiji's Z projection
+    does) while the app stretches 16-bit projections for display between the
+    0.01 % and 99.95 % percentiles (`StackReader.displayImage(ofFile:)`, also
+    used for the PNG copy).
+  * **Opening finished jobs** no longer counts the table on the main thread:
+    `countLocalizations(in:)` scans the bytes in 4 MB pieces in the
+    background (CRLF-safe, so Windows-made tables count too) and the page
+    shows "counting…" meanwhile; the pixel size is read from the settings
+    file once, when the job opens. The open panel names the file to pick.
+  * **Zooming with the mouse wheel**: rolled up zooms in, down zooms out,
+    about the pointer, whatever the natural-scrolling setting; a trackpad's
+    two-finger scroll still pans and ⌘-scroll still zooms. ⇧ with the
+    region tool draws a square.
+  * **Per-job view state**: `JobPage` / `ArchivedJobPage` carry `.id(...)`
+    in `DetailView`, so zoom, tool and profile line no longer carry over from
+    one tab to the next.
+  * **Overlay**: the region and line tools work on the composite, and a
+    *Custom…* tint opens the colour panel (RGB or CMYK sliders).
+  * **Compare Two Jobs (Colocalisation)…** (Job menu,
+    `Views/ColocalizationView.swift`): after Jaskolski et al. (2005), the
+    per-pixel normalized mean deviation product on a jet map, with Icorr
+    (share of pixels with positive nMDP) and Pearson's r; both renders scaled
+    to the finer pixel size, colour keys cropped; optional exclusion of
+    pixels dark in both; PNG export.
 
 ## Known gaps (the engine side would need small additions)
 

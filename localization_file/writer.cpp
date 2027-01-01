@@ -84,7 +84,7 @@ class Output : public output::Output {
 };
 
 Config::Config()
-: outputFile("ToFile", "Write localizations to", ".txt"),
+: outputFile("ToFile", "Write localizations to", "_loclist.txt"),
   xyztI("XYZTI",   "Output only Malk fields (x,y,z,t,I)", false)
 {
     outputFile.setHelp(

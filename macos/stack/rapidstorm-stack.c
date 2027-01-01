@@ -7,9 +7,8 @@
  *                                             little-endian pixels on stdout
  *   rapidstorm-stack mip   STACK.tif OUT.tif  maximum-intensity projection
  *                                             over all frames, 16-bit TIFF
- *                                             stretched to 0..65535 as the
- *                                             engine's own projection is;
- *                                             prints "progress i N" lines
+ *                                             of the raw maxima; prints
+ *                                             "progress i N" lines
  *
  * Frames are read in file order with TIFFReadDirectory, which is linear in
  * the number of frames; TIFFSetDirectory would walk the IFD chain again for
@@ -93,11 +92,8 @@ int main(int argc, char **argv) {
             i++;
             if (i % 500 == 0 || i == total) { printf("progress %d %d\n", i, total); fflush(stdout); }
         } while (TIFFReadDirectory(t));
-        /* The engine's MaximumImage output is stretched over the full range;
-         * do the same so the two look alike and open bright in any viewer. */
-        uint16_t lo = 65535, hi = 0;
-        for (size_t k = 0; k < (size_t)w * h; k++) { if (mip[k] < lo) lo = mip[k]; if (mip[k] > hi) hi = mip[k]; }
-        if (hi > lo) for (size_t k = 0; k < (size_t)w * h; k++) mip[k] = (uint16_t)(((uint32_t)(mip[k] - lo) * 65535u) / (hi - lo));
+        /* The values are the camera's own counts, as Fiji's Z projection
+         * keeps them; the front end stretches the picture for display. */
         TIFF *o = TIFFOpen(argv[3], "w");
         if (!o) { fprintf(stderr, "cannot write %s\n", argv[3]); return 1; }
         TIFFSetField(o, TIFFTAG_IMAGEWIDTH, w);

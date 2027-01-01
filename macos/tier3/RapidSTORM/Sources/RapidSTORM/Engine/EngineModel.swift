@@ -90,6 +90,8 @@ struct EngineLocation {
     var archived: [ArchivedJob] = []
     var archivedNotes: [String: String] = [:]
     var archivedROIs: [String: CGRect] = [:]
+    /// Nanometres per rendered pixel of jobs opened from disk, read from their settings file once.
+    var archivedPixelSizes: [String: CGSize] = [:]
     /// Wall-clock start and end of each job, measured here: the engine does not report them.
     private(set) var jobTimes: [String: JobTiming] = [:]
     /// Jobs whose result image the engine is rebuilding after a display setting changed.
@@ -176,7 +178,8 @@ struct EngineLocation {
         }
         parser.onValueChanged = { [weak self] node in
             guard let self else { return }
-            if self.job(containing: node) == nil, node.name == "Basename" || node.name.hasSuffix("Resolution") {
+            if self.job(containing: node) == nil,
+               node.name == "Basename" || node.name.hasSuffix("Resolution") || node.name == "AmplitudeThreshold" || node.name == "FitJudgingMethod" {
                 self.applyNamingDefaults()
                 return
             }
@@ -240,7 +243,7 @@ struct EngineLocation {
         } else {
             send("\(address(node)) in \(attribute) unset")
         }
-        if attribute == "value", node.name == "ToFile", job(containing: node) == nil {
+        if attribute == "value", node.name == "ToFile" || node.name == "SaveConfigFile", job(containing: node) == nil {
             let key = node.path.joined(separator: "/")
             if let value, !value.isEmpty, autoNamed[key] != value {
                 userNamedFiles.insert(key)
@@ -415,7 +418,7 @@ struct EngineLocation {
                                 roi.minX, roi.maxX, roi.minY, roi.maxY)
         let tag: (String) -> String = { stem in
             var n = 1
-            while FileManager.default.fileExists(atPath: stem + "-roi" + (n == 1 ? "" : String(n)) + "-settings.txt") { n += 1 }
+            while EngineModel.outputsExist(forStem: stem + "-roi" + (n == 1 ? "" : String(n))) { n += 1 }
             return "-roi" + (n == 1 ? "" : String(n))
         }
         rerun(job, tag: tag, note: "ROI \(expression)") { [weak self] config in
@@ -531,10 +534,9 @@ struct EngineLocation {
     func open(_ url: URL) {
         guard attached else { pendingSettingsFiles.append(url); return }   // handled once the options are here
         let ext = url.pathExtension.lowercased()
-        // A finished job's result image or localizations file (its -settings.txt beside it) opens the job from disk.
-        let stem = (url.path as NSString).deletingPathExtension
-        if ["png", "jpg", "jpeg", "tif", "tiff", "txt"].contains(ext), !url.path.hasSuffix("-settings.txt"),
-           FileManager.default.fileExists(atPath: stem + "-settings.txt") {
+        // A finished job's result image or localizations file (its settings file beside it) opens the job from disk.
+        if ["png", "jpg", "jpeg", "tif", "tiff", "txt"].contains(ext), !EngineModel.isSettingsFile(url.path),
+           EngineModel.settingsFile(forStem: EngineModel.baseStem(ofOutput: url.path)) != nil {
             openArchivedJob(at: url)
             return
         }
@@ -636,7 +638,9 @@ struct EngineLocation {
         // The job's own image path is authoritative: the value recorded at run
         // time may predate the engine's reply to a basename change.
         if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
-            out.append((image as NSString).deletingPathExtension + ".txt")
+            let stem = EngineModel.baseStem(ofOutput: image)
+            out.append(stem + EngineModel.tableSuffix)
+            out.append(stem + ".txt")           // jobs written before the _loclist name
         }
         if let p = runInfo[job.name]?.table, !p.isEmpty { out.append(p) }
         return out
@@ -647,7 +651,8 @@ struct EngineLocation {
         var out: [String] = []
         if let p = job.descendant(named: "SaveConfigFile")?.value, !p.isEmpty { out.append(p) }
         if let image = imageOutput(of: job)?.child("ToFile")?.value, !image.isEmpty {
-            out.append((image as NSString).deletingPathExtension + "-settings.txt")
+            let stem = EngineModel.baseStem(ofOutput: image)
+            out += EngineModel.settingsSuffixes.map { stem + $0 }
         }
         if let p = runInfo[job.name]?.settings, !p.isEmpty { out.append(p) }
         return out.first { FileManager.default.fileExists(atPath: $0) }

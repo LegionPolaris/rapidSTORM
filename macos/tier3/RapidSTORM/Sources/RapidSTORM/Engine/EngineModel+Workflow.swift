@@ -139,7 +139,7 @@ extension EngineModel {
             let from = (folder as NSString).appendingPathComponent(file)
             guard from != inputPath else { continue }
             let isProduct = outputPaths.contains(from)
-                || rest.hasPrefix("-")
+                || rest.hasPrefix("-") || rest.hasPrefix("_")
                 || [".png", ".jpg", ".jpeg", ".txt"].contains(rest.lowercased())
             guard isProduct else { continue }
             let to = newStem + rest
@@ -169,21 +169,18 @@ extension EngineModel {
         var id: String { stem }
     }
 
-    /// Open a finished job from any of its files: its `-settings.txt`, result
-    /// image or localizations file. Nothing runs; the page shows what is on
-    /// disk and offers to run again or reprocess.
+    /// Open a finished job from any of its files: its `_settings.txt`, result
+    /// image or `_loclist.txt`. Nothing runs; the page shows what is on disk
+    /// and offers to run again or reprocess. The localizations are counted
+    /// in the background, so a large table never holds the window.
     func openArchivedJob(at url: URL) {
-        var stem = url.path
-        for suffix in ["-settings.txt", "-notes.txt", EngineModel.regionSuffix] where stem.hasSuffix(suffix) {
-            stem = String(stem.dropLast(suffix.count))
-        }
-        if stem == url.path, ["png", "tif", "tiff", "txt"].contains(url.pathExtension.lowercased()) {
-            stem = EngineModel.baseStem(ofOutput: stem)
-        }
+        let stem = EngineModel.baseStem(ofOutput: url.path)
         let fm = FileManager.default
-        let settings = stem + "-settings.txt"
-        guard fm.fileExists(atPath: settings) else {
-            alerts.append(SimparmMessage(title: "Not a rapidSTORM job", message: "No \((settings as NSString).lastPathComponent) next to \(url.lastPathComponent).", severity: "Error"))
+        guard let settings = EngineModel.settingsFile(forStem: stem) else {
+            let wanted = ((stem as NSString).lastPathComponent) + EngineModel.settingsSuffixes[0]
+            alerts.append(SimparmMessage(title: "Not a rapidSTORM job",
+                                         message: "No \(wanted) next to \(url.lastPathComponent). Choose the job's _settings.txt file, or its result image or _loclist.txt beside it.",
+                                         severity: "Error"))
             return
         }
         if archived.contains(where: { $0.stem == stem }) { return }
@@ -192,12 +189,8 @@ extension EngineModel {
             .filter { $0.hasPrefix(name + "_") && $0.contains("_loc.") && ["png", "tif", "tiff"].contains(($0 as NSString).pathExtension.lowercased()) }
             .sorted().map { (folder as NSString).appendingPathComponent($0) }
         let image = (renders + [stem + ".png", stem + ".tif", stem + ".tiff", stem + ".jpg"]).first { fm.fileExists(atPath: $0) }
-        let table = fm.fileExists(atPath: stem + ".txt") ? stem + ".txt" : nil
-        var count: Int? = nil
-        if let table, let text = try? String(contentsOfFile: table, encoding: .utf8) {
-            count = text.split(separator: "\n").filter { !$0.hasPrefix("#") && !$0.isEmpty }.count
-        }
-        let job = ArchivedJob(stem: stem, settings: settings, image: image, table: table, count: count,
+        let table = EngineModel.tableFile(forStem: stem)
+        let job = ArchivedJob(stem: stem, settings: settings, image: image, table: table, count: nil,
                               title: (stem as NSString).lastPathComponent)
         archived.append(job)
         archivedNotes[stem] = (try? String(contentsOfFile: stem + "-notes.txt", encoding: .utf8)) ?? ""
@@ -205,22 +198,54 @@ extension EngineModel {
             let v = text.split(separator: " ").compactMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             if v.count == 4, v[2] > 0, v[3] > 0 { archivedROIs[stem] = CGRect(x: v[0], y: v[1], width: v[2], height: v[3]) }
         }
+        archivedPixelSizes[stem] = EngineModel.pixelSize(inSettingsFile: settings)
         append(log: "opened job \(stem)")
+        if let table {
+            Task { [weak self] in
+                let n = await Task.detached(priority: .utility) { EngineModel.countLocalizations(in: table) }.value
+                guard let self, let i = self.archived.firstIndex(where: { $0.stem == stem }) else { return }
+                self.archived[i].count = n
+            }
+        }
     }
 
-    /// Nanometres per rendered pixel of an archived job, from its settings file's binning resolution.
-    func nmPerPixel(ofArchived job: ArchivedJob) -> CGSize? {
-        guard let text = try? String(contentsOfFile: job.settings, encoding: .utf8) else { return nil }
+    /// Lines of a localizations file that are not comments: read as bytes in
+    /// pieces, so a table of a few hundred megabytes is counted in well under
+    /// a second and the window is never held.
+    nonisolated static func countLocalizations(in path: String) -> Int? {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        var count = 0, atLineStart = true
+        while let data = try? handle.read(upToCount: 4 << 20), !data.isEmpty {
+            for byte in data {
+                if atLineStart {
+                    if byte != UInt8(ascii: "#"), byte != UInt8(ascii: "\n"), byte != UInt8(ascii: "\r") { count += 1 }
+                    atLineStart = false
+                }
+                if byte == UInt8(ascii: "\n") { atLineStart = true }
+            }
+        }
+        return count
+    }
+
+    /// Nanometres per rendered pixel of an archived job, read from its settings file when it was opened.
+    func nmPerPixel(ofArchived job: ArchivedJob) -> CGSize? { archivedPixelSizes[job.stem] }
+
+    /// The binning resolution in a settings file (any line ending, as
+    /// settings travel from Windows too).
+    static func pixelSize(inSettingsFile path: String) -> CGSize? {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
         var xDim = "PositionX", yDim = "PositionY"
-        let lines = text.split(separator: "\n")
+        let lines = text.components(separatedBy: .newlines)
+        func last(_ line: String) -> String { String(line.split(separator: " ").last ?? "").trimmingCharacters(in: .whitespaces) }
         for line in lines {
-            if line.contains(" in XDimension in value set ") { xDim = String(line.split(separator: " ").last ?? "") }
-            if line.contains(" in YDimension in value set ") { yDim = String(line.split(separator: " ").last ?? "") }
+            if line.contains(" in XDimension in value set ") { xDim = last(line) }
+            if line.contains(" in YDimension in value set ") { yDim = last(line) }
         }
         var x: Double?, y: Double?
         for line in lines {
-            if line.contains(" in XDimension in \(xDim) in XResolution in value set ") { x = Double(String(line.split(separator: " ").last ?? "").filter { $0.isNumber || $0 == "." }) }
-            if line.contains(" in YDimension in \(yDim) in YResolution in value set ") { y = Double(String(line.split(separator: " ").last ?? "").filter { $0.isNumber || $0 == "." }) }
+            if line.contains(" in XDimension in \(xDim) in XResolution in value set ") { x = Double(last(line).filter { $0.isNumber || $0 == "." }) }
+            if line.contains(" in YDimension in \(yDim) in YResolution in value set ") { y = Double(last(line).filter { $0.isNumber || $0 == "." }) }
         }
         guard let x, let y, x > 0, y > 0 else { return nil }
         return CGSize(width: x, height: y)
@@ -230,6 +255,7 @@ extension EngineModel {
         archived.removeAll { $0.stem == job.stem }
         archivedNotes[job.stem] = nil
         archivedROIs[job.stem] = nil
+        archivedPixelSizes[job.stem] = nil
     }
 
     func setArchivedNotes(_ text: String, of job: ArchivedJob) {
@@ -330,11 +356,7 @@ extension EngineModel {
             candidates.append(path)
         }
         // The job's tree may not carry the output's file entry; the file sits next to the other outputs.
-        if let base = outputStem(of: job) {
-            candidates.append(base + "_MIP.tif")
-            candidates.append(base + "_MIP.png")
-            candidates.append(EngineModel.stem(of: base) + "-mip.tif")
-        }
+        if let base = outputStem(of: job) { candidates += EngineModel.projectionCandidates(forStem: base) }
         return candidates.first { FileManager.default.fileExists(atPath: $0) }
     }
 
@@ -345,7 +367,7 @@ extension EngineModel {
             if let current = mipImages[job.name], current.path == path, modified <= current.updated { continue }
             let shown = finishProjection(of: job, path: path)
             let shownDate = (try? FileManager.default.attributesOfItem(atPath: shown))?[.modificationDate] as? Date ?? modified
-            mipImages[job.name] = JobImage(image: NSImage(contentsOfFile: shown), path: shown, updated: max(modified, shownDate))
+            mipImages[job.name] = JobImage(image: StackReader.displayImage(ofFile: shown), path: shown, updated: max(modified, shownDate))
         }
     }
 }

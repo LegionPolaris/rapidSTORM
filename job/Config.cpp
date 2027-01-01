@@ -40,7 +40,7 @@ Config::Config( bool localization_replay_mode )
   localization_replay_mode( localization_replay_mode ),
   outputBox("Output", "Output options"),
   thread_count_("CPUNumber", "Number of CPUs to use", 1),
-  configTarget("SaveConfigFile", "Job options file", "-settings.txt"),
+  configTarget("SaveConfigFile", "Job options file", "_settings.txt"),
   auto_terminate("AutoTerminate", "Automatically terminate finished jobs", false)
 {
     configTarget.set_user_level(simparm::Beginner);

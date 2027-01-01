@@ -76,7 +76,7 @@ S = up to a day, M = a few days, L = a week or more.
 | Naming menu (in-app name applies to files) | | | done | T3: job name field in the run bar drives the output basename; "Rename Job and Files" renames a finished job's outputs. |
 | Batch localise/render | S | | done | T3 Batch Localize window (N at a time, options snapshotted at start); headless `rapidstorm-batch` script shipped in both bundles. |
 | Save render as TIFF / PNG | | S | S | Engine picks the format from the extension already; add an Export… panel with format and bit depth. |
-| Load localisation list for reprocessing; open old jobs | | | done | T3: "Open Finished Job…" rebuilds a page from `-settings.txt` + outputs; "Reprocess Localizations" runs the `.txt` back through the outputs as a replay job (`rapidstorm-batch -r` headless). |
+| Load localisation list for reprocessing; open old jobs | | | done | T3: "Open Finished Job…" rebuilds a page from `_settings.txt` + outputs; "Reprocess Localizations" runs the `_loclist.txt` back through the outputs as a replay job (`rapidstorm-batch -r` headless). |
 | Image details in metadata (pixel size, resolution) | S–M | | | Write PNG pHYs / TIFF resolution tags and an ImageJ-readable description from the binning resolution, so Fiji opens renders with the right scale. Both tiers benefit. |
 | Multi-channel overlay / merge | | | done | T3 "Overlay Channels…": per-channel colour and opacity, scaled by pixel size, additive composite, PNG export. |
 | Window/job renaming | | S | S | |
@@ -88,7 +88,7 @@ S = up to a day, M = a few days, L = a week or more.
 | Quick tools: ROI, line profile histogram | | L | done | Line tool on the canvas, profile in Swift Charts from the 16-bit result file; *Plot…* opens a Fiji-style plot window (list, copy, save, line width, live). |
 | Save default startup settings | | S | S | "Save as default" to Application Support; loaded at launch. |
 | Info icons and dropdown descriptions | | S | S–M | The simparm protocol already carries `help` and per-choice `desc`; show them as help popovers and tooltips. |
-| Maximum-intensity projection of inputs | done | | done | Engine `MaximumImage` output writes `<basename>-mip.tif`; T3 adds it from the Job menu and shows it under the render. |
+| Maximum-intensity projection of inputs | done | | done | Engine `MaximumImage` output writes `<basename>_MIP.tif`; T3 adds it from the Job menu and shows it under the render. |
 
 ## 6. Milestones
 

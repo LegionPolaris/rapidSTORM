@@ -269,11 +269,11 @@ in Output in EngineOutput in Output2 in Cache in Output0 in Expression in Output
 in Output in EngineOutput in Output2 in Cache in Output0 in Expression in Output0 in Image in ScaleBarLength in value set 5
 in Output in EngineOutput in Output2 in Cache in Output0 in Expression in Output0 in Image in RemoveOutput in value set 0
 in Output in EngineOutput in Output2 in Cache in Output0 in Expression in ChooseTransmission in value set Table
-in Output in EngineOutput in Output2 in Cache in Output0 in Expression in Output1 in Table in ToFile in value set @BASENAME@.txt
+in Output in EngineOutput in Output2 in Cache in Output0 in Expression in Output1 in Table in ToFile in value set @BASENAME@_loclist.txt
 in Output in EngineOutput in Output2 in Cache in Output0 in Expression in Output1 in Table in XYZTI in value set false
 in Output in EngineOutput in Output2 in Cache in Output0 in Expression in Output1 in Table in RemoveOutput in value set 0
 in Output in EngineOutput in Output2 in Cache in Output0 in Expression in ChooseTransmission in value set 
 in Output in EngineOutput in Output2 in Cache in ChooseTransmission in value set 
 in Output in EngineOutput in ChooseTransmission in value set 
-in Output in SaveConfigFile in value set @BASENAME@-settings.txt
+in Output in SaveConfigFile in value set @BASENAME@_settings.txt
 in AutoTerminate in value set false

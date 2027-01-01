@@ -12,17 +12,29 @@ struct OverlayView: View {
     @State private var hideKeys = true
     @State private var composite: NSImage?
     @State private var rendering = false
+    @State private var roi: CGRect?
+    @State private var finestPixel: CGSize?
 
     struct Channel: Identifiable {
         let id = UUID()
         var job: String
         var colour: Tint = .red
+        /// The colour when `colour` is `.custom`, from the colour panel's RGB or CMYK sliders.
+        var custom: Color = .orange
         var opacity: Double = 1
+
+        var ciColor: CIColor {
+            if colour == .custom, let rgb = NSColor(custom).usingColorSpace(.sRGB) {
+                return CIColor(red: rgb.redComponent, green: rgb.greenComponent, blue: rgb.blueComponent)
+            }
+            return colour.ciColor
+        }
     }
 
     enum Tint: String, CaseIterable, Identifiable {
-        case red, green, blue, cyan, magenta, yellow, white
+        case red, green, blue, cyan, magenta, yellow, white, custom
         var id: String { rawValue }
+        var title: String { self == .custom ? "Custom…" : rawValue.capitalized }
         var ciColor: CIColor {
             switch self {
             case .red: return CIColor(red: 1, green: 0, blue: 0)
@@ -32,6 +44,7 @@ struct OverlayView: View {
             case .magenta: return CIColor(red: 1, green: 0, blue: 1)
             case .yellow: return CIColor(red: 1, green: 1, blue: 0)
             case .white: return CIColor(red: 1, green: 1, blue: 1)
+            case .custom: return CIColor(red: 1, green: 0.6, blue: 0)
             }
         }
         var swatch: Color {
@@ -47,7 +60,10 @@ struct OverlayView: View {
         var nmPerPixel: CGSize?
     }
 
-    private var sources: [Source] {
+    private var sources: [Source] { OverlayView.sources(of: model) }
+
+    /// Every finished job with a result image, live or opened from disk.
+    static func sources(of model: EngineModel) -> [Source] {
         let live = model.jobs.filter { model.isFinished($0) && model.jobImages[$0.name]?.image != nil }.map {
             Source(id: "job:" + $0.name, title: model.title(of: $0), image: model.jobImages[$0.name]?.image, nmPerPixel: model.nmPerPixel(of: $0))
         }
@@ -75,11 +91,20 @@ struct OverlayView: View {
                         .frame(width: 160)
                         Picker("", selection: $channel.colour) {
                             ForEach(Tint.allCases) { tint in
-                                Label { Text(tint.rawValue.capitalized) } icon: { Image(systemName: "circle.fill").foregroundStyle(tint.swatch) }.tag(tint)
+                                if tint == .custom {
+                                    Label(tint.title, systemImage: "slider.horizontal.3").tag(tint)
+                                } else {
+                                    Label { Text(tint.title) } icon: { Image(systemName: "circle.fill").foregroundStyle(tint.swatch) }.tag(tint)
+                                }
                             }
                         }
                         .labelsHidden()
                         .frame(width: 110)
+                        if channel.colour == .custom {
+                            ColorPicker("", selection: $channel.custom, supportsOpacity: false)
+                                .labelsHidden()
+                                .help("Any colour: the colour panel has RGB and CMYK sliders")
+                        }
                         Slider(value: $channel.opacity, in: 0...1).frame(width: 90)
                         Button { channels.removeAll { $0.id == channel.id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.plain)
                     }
@@ -95,14 +120,14 @@ struct OverlayView: View {
                         .disabled(channels.isEmpty)
                     Button("Export…") { export() }.disabled(composite == nil)
                 }
-                Text("Images are scaled to the finest pixel size among the channels and added together (screen blend).")
+                Text("Images are scaled to the finest pixel size among the channels and added together. The region and line tools work on the overlay as on a job's image.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(Spacing.bar)
             .frame(minWidth: 420, maxWidth: 460)
             Group {
                 if let composite {
-                    ZoomableImageView(image: composite)
+                    ZoomableImageView(image: composite, roi: $roi, nmPerPixel: finestPixel, plotTitle: "overlay")
                         .padding(8)
                 } else if rendering {
                     ProgressView("Rendering…")
@@ -126,7 +151,7 @@ struct OverlayView: View {
     private func render() {
         rendering = true
         composite = nil
-        var layers: [(CGImage, CGSize, Tint, Double)] = []
+        var layers: [(CGImage, CGSize, CIColor, Double)] = []
         for ch in channels {
             guard let source = sources.first(where: { $0.id == ch.job }), let image = source.image,
                   var cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
@@ -134,9 +159,10 @@ struct OverlayView: View {
             if hideKeys, let cropped = OverlayCompositor.cropAboveKey(cg) { cg = cropped }
             let nm = source.nmPerPixel ?? CGSize(width: 10, height: 10)
             model.append(log: "overlay: \(source.title) \(full) px, \(nm.width)×\(nm.height) nm/px, kept \(cg.width)×\(cg.height)")
-            layers.append((cg, nm, ch.colour, ch.opacity))
+            layers.append((cg, nm, ch.ciColor, ch.opacity))
         }
         composite = OverlayCompositor.compose(layers)
+        finestPixel = layers.map { $0.1.width }.min().map { CGSize(width: $0, height: $0) }
         if let composite { model.append(log: "overlay: composite \(Int(composite.size.width))×\(Int(composite.size.height))") }
         rendering = false
     }
@@ -184,7 +210,7 @@ enum OverlayCompositor {
     }
 
     /// Tint each layer, scale it to the finest pixel size, and add them.
-    static func compose(_ layers: [(image: CGImage, nmPerPixel: CGSize, tint: OverlayView.Tint, opacity: Double)]) -> NSImage? {
+    static func compose(_ layers: [(image: CGImage, nmPerPixel: CGSize, tint: CIColor, opacity: Double)]) -> NSImage? {
         guard !layers.isEmpty else { return nil }
         let finest = layers.map { $0.nmPerPixel.width }.min()!
         var canvas = CGSize.zero
@@ -203,7 +229,7 @@ enum OverlayCompositor {
             ci = mono.outputImage ?? ci
             let matrix = CIFilter.colorMatrix()
             matrix.inputImage = ci
-            let c = l.tint.ciColor
+            let c = l.tint
             let a = CGFloat(l.opacity)
             matrix.rVector = CIVector(x: c.red * a, y: 0, z: 0, w: 0)
             matrix.gVector = CIVector(x: 0, y: c.green * a, z: 0, w: 0)

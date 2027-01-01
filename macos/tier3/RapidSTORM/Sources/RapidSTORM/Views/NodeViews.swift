@@ -10,7 +10,7 @@ struct GroupBody: View {
         if node.showTabbed {
             TabbedGroup(node: node)
         } else {
-            ForEach(node.children.filter { model.hasContent($0) }) { child in
+            ForEach(node.children.filter { model.hasContent($0) && !model.coveredByFilesBox($0) }) { child in
                 if child.isEntry {
                     EntryRow(node: child)
                 } else if child.isGroup {
@@ -27,9 +27,9 @@ struct NestedGroup: View {
     @State private var expanded = true
 
     var body: some View {
-        if !model.hasContent(node) {
+        if !model.hasContent(node) || model.onlyCoveredEntries(node) {
             EmptyView()
-        } else if let sole = node.soleEntry(at: model.userLevel.rawValue) {
+        } else if let sole = node.soleEntry(at: model.userLevel.rawValue), !model.coveredByFilesBox(sole) {
             EntryRow(node: sole)
         } else if node.desc.isEmpty {
             // An unnamed container: show its contents in place.

@@ -21,7 +21,7 @@ S2="$DATA/Lamin B1 - F5_0.5 nM_1_MMStack_Pos0.ome (1).tif"
 for f in "$S1" "$S2"; do [ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }; done
 
 OUT=$PWD/result
-rm -f "$OUT.txt" "$OUT.png" "$OUT-settings.txt" lamin-b1-settings.txt
+rm -f "${OUT}_loclist.txt" "$OUT.png" "${OUT}_settings.txt" lamin-b1-settings.txt
 esc() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
 sed -e "s|@STACK1@|$(esc "$S1")|" -e "s|@STACK2@|$(esc "$S2")|" -e "s|@BASENAME@|$(esc "$OUT")|" \
     lamin-b1-settings.txt.in > lamin-b1-settings.txt
@@ -30,4 +30,4 @@ echo "Running rapidSTORM on 100,000 frames; this takes a few minutes..."
 time "$BIN" --config "$PWD/lamin-b1-settings.txt" --AutoTerminate --Run
 
 echo
-python3 summarize.py "$OUT.txt" expected-summary.txt
+python3 summarize.py "${OUT}_loclist.txt" expected-summary.txt

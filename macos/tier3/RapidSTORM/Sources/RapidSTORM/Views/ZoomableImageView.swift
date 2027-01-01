@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// A result image the user can zoom and pan: pinch or ⌘-scroll to zoom,
-/// drag or scroll to pan, double-click to toggle between fit and 1:1.
+/// A result image the user can zoom and pan: mouse wheel, pinch or ⌘-scroll
+/// to zoom, drag or two-finger scroll to pan, double-click to toggle between
+/// fit and 1:1.
 /// Pixels stay sharp when magnified, as the picture is a histogram.
 /// With the ROI tool on (or shift held), a drag draws a region of interest.
 struct ZoomableImageView: View {
@@ -43,9 +44,9 @@ struct ZoomableImageView: View {
                     .frame(width: 52, alignment: .trailing)
                 ControlGroup {
                     Button { controller.zoom(by: 0.5) } label: { Image(systemName: "minus.magnifyingglass") }
-                        .help("Zoom out (⌘-scroll down or pinch)")
+                        .help("Zoom out (mouse wheel down, ⌘-scroll down or pinch)")
                     Button { controller.zoom(by: 2) } label: { Image(systemName: "plus.magnifyingglass") }
-                        .help("Zoom in (⌘-scroll up or pinch)")
+                        .help("Zoom in (mouse wheel up, ⌘-scroll up or pinch)")
                     Button("Fit") { controller.fit() }
                         .help("Fit the whole image (double-click the image)")
                     Button("1:1") { controller.actualSize() }
@@ -57,7 +58,7 @@ struct ZoomableImageView: View {
             HStack(spacing: Spacing.controls) {
                 Picker("Tool", selection: $tool) {
                     Image(systemName: "hand.draw").tag(CanvasTool.pan).help("Drag to pan")
-                    if roi != nil { Image(systemName: "rectangle.dashed").tag(CanvasTool.roi).help("Drag to draw a region of interest") }
+                    if roi != nil { Image(systemName: "rectangle.dashed").tag(CanvasTool.roi).help("Drag to draw a region of interest; hold ⇧ for a square") }
                     Image(systemName: "line.diagonal").tag(CanvasTool.line).help("Drag to draw a profile line; drag its ends to move them")
                 }
                 .pickerStyle(.segmented)
@@ -428,12 +429,19 @@ final class ImageCanvas: NSView {
         }
     }
 
-    /// Drag out a rectangle in image pixels; a click without a drag clears it.
+    /// Drag out a rectangle in image pixels; with ⇧ held while the region
+    /// tool is on, a square. A click without a drag clears it.
     private func drawROI(from event: NSEvent) {
         let start = clamp(convert(event.locationInWindow, from: nil))
         var rect: CGRect? = nil
         while let e = window?.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), e.type == .leftMouseDragged {
-            let p = clamp(convert(e.locationInWindow, from: nil))
+            var p = clamp(convert(e.locationInWindow, from: nil))
+            if tool == .roi, e.modifierFlags.contains(.shift) {
+                let sx: CGFloat = p.x >= start.x ? 1 : -1, sy: CGFloat = p.y >= start.y ? 1 : -1
+                let room = min(sx > 0 ? bounds.width - start.x : start.x, sy > 0 ? bounds.height - start.y : start.y)
+                let side = min(max(abs(p.x - start.x), abs(p.y - start.y)), room)
+                p = NSPoint(x: start.x + sx * side, y: start.y + sy * side)
+            }
             let r = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x - start.x), height: abs(p.y - start.y))
             rect = r.integral
             roi = rect
@@ -460,12 +468,21 @@ final class ImageCanvas: NSView {
         NSPoint(x: min(max(p.x, 0), bounds.width), y: min(max(p.y, 0), bounds.height))
     }
 
+    /// A mouse wheel zooms (rolled up: in, down: out), and so does ⌘ with any
+    /// scroll; a trackpad's two-finger scroll pans, as everywhere on the Mac.
     override func scrollWheel(with event: NSEvent) {
-        guard let sv = enclosingScrollView, event.modifierFlags.contains(.command) else {
+        guard let sv = enclosingScrollView else { return }
+        let wheel = !event.hasPreciseScrollingDeltas
+        guard wheel || event.modifierFlags.contains(.command) else {
             super.scrollWheel(with: event)
             return
         }
-        let factor = pow(1.1, event.scrollingDeltaY > 0 ? 1 : -1) as CGFloat
+        let dy = event.scrollingDeltaY
+        guard dy != 0 else { return }
+        // "Up" is the wheel rolled away from the user, whichever way natural scrolling is set.
+        let up = event.isDirectionInvertedFromDevice ? dy < 0 : dy > 0
+        let steps = wheel ? min(max(abs(dy), 1), 3) : min(abs(dy) / 10, 2)
+        let factor = pow(up ? 1.15 : 1 / 1.15, steps)
         let target = min(max(sv.magnification * factor, sv.minMagnification), sv.maxMagnification)
         sv.setMagnification(target, centeredAt: convert(event.locationInWindow, from: nil))
     }

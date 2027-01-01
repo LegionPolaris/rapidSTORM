@@ -352,13 +352,13 @@ struct DetailView: View {
                 GalleryView { onSelect?(.job($0.name)) }
             case .archived(let stem):
                 if let job = model.archived.first(where: { $0.stem == stem }) {
-                    ArchivedJobPage(job: job)
+                    ArchivedJobPage(job: job).id(stem)      // the page's own state (zoom, tools, line) is per job
                 } else {
                     ContentUnavailableView("Job closed", systemImage: "folder")
                 }
             case .job(let name):
                 if let job = model.root.child(name) {
-                    JobPage(job: job)
+                    JobPage(job: job).id(name)              // not carried from one job's tab to the next
                 } else {
                     ContentUnavailableView("Job closed", systemImage: "checkmark.circle")
                 }

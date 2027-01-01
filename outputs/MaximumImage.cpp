@@ -59,7 +59,7 @@ class MaximumImage::Config {
 };
 
 MaximumImage::Config::Config()
-: outputFile("ToFile", "Write maximum projection to", "-mip.tif")
+: outputFile("ToFile", "Write maximum projection to", "_MIP.tif")
 {
     outputFile.setHelp("The brightest value of each camera pixel over all frames, "
                        "written as a normalized greyscale image next to the other outputs.");

@@ -38,9 +38,10 @@ Nothing else needs to be installed.
 3. Press **Run** (or **Job ▸ Run**). The job appears in the sidebar with its
    state, time taken and a live plot of localisations per frame; the rendered
    image appears below when the job has finished.
-4. Outputs go next to the input: `<basename>.txt` (localisations),
-   `<basename>.png` (image) and `<basename>-settings.txt` (the job's settings,
-   which can be dropped on the window to repeat the job).
+4. Outputs go next to the input: `<basename>_loclist.txt` (localisations),
+   `<basename>.png` (image) and `<basename>_settings.txt` (the job's settings,
+   which can be dropped on the window to repeat the job). Builds before
+   0.5.0.5 wrote `.txt` and `-settings.txt`; both are still read.
 
 ## Reporting a problem
 
@@ -52,7 +53,7 @@ needed) with:
 
 - the version from **rapidSTORM ▸ About rapidSTORM** and your macOS version;
 - what you did, what you expected and what happened;
-- the job's `-settings.txt` if a job was involved;
+- the job's `_settings.txt` if a job was involved;
 - if the app crashed: the report from **Console ▸ Crash Reports** (or
   `~/Library/Logs/DiagnosticReports`), named `RapidSTORM-…` or `rapidstorm-bin-…`.
 

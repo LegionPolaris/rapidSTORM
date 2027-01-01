@@ -106,6 +106,8 @@ struct RapidSTORMApp: App {
                 // Several jobs
                 Button("Overlay Channels…") { AuxWindows.shared.show(id: "overlay", title: "Overlay Channels") { OverlayView().environment(model) } }
                     .disabled(model.jobs.isEmpty && model.archived.isEmpty)
+                Button("Compare Two Jobs (Colocalisation)…") { AuxWindows.shared.show(id: "coloc", title: "Colocalisation") { ColocalizationView().environment(model) } }
+                    .disabled(model.jobs.isEmpty && model.archived.isEmpty)
                 Button("Compare Jobs Side by Side") { compareJobs() }
                     .disabled(model.jobs.isEmpty)
                 Divider()
@@ -179,7 +181,9 @@ struct RapidSTORMApp: App {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true
-        panel.message = "Choose a finished job's -settings.txt (or its result image or localizations file)."
+        panel.message = "Choose the job's _settings.txt file. Its result image or _loclist.txt file beside it also works (older jobs: -settings.txt, .txt)."
+        panel.prompt = "Open Job"
+        panel.allowedContentTypes = [.plainText, .png, .tiff, .jpeg]
         if panel.runModal() == .OK {
             for url in panel.urls { model.openArchivedJob(at: url) }
         }

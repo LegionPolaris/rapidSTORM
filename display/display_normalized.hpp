@@ -2,6 +2,8 @@
 #define DSTORM_DISPLAYDATASOURCE_H
 
 #include "display/DataSource.h"
+#include <algorithm>
+#include <vector>
 
 namespace dStorm {
 namespace display {
@@ -13,6 +15,19 @@ void display_normalized(
 ) 
 {
     typename dStorm::Image<PixelType,Image::Dim>::PixelPair p = i.minmax();
+    /* One hot pixel or cosmic ray would set the top of the range and leave
+     * the rest of the picture dark: the top is the brightest 0.01 % of the
+     * pixels instead (at least ten of them), which saturate. */
+    {
+        std::vector<PixelType> v(i.begin(), i.end());
+        const size_t n = v.size();
+        if (n > 100) {
+            const size_t drop = std::max<size_t>(10, n / 10000);
+            std::nth_element(v.begin(), v.begin() + (n - drop), v.end());
+            const PixelType top = v[n - drop];
+            if (top > p.first) p.second = top;
+        }
+    }
     result.do_resize = true;
     result.resize_image.size = i.sizes();
     result.resize_image.keys.clear();

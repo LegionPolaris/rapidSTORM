@@ -10,12 +10,12 @@ if [ ! -x "$BIN" ]; then
     exit 1
 fi
 
-rm -f result.txt result.png result-settings.txt
+rm -f result_loclist.txt result.png result_settings.txt
 "$BIN" --InputFile "$PWD/stack.tif" --PixelSizeInNM 100,100 --Basename "$PWD/result" \
     --ChooseTransmission Table --ChooseTransmission Image --ChooseTransmission Count \
     --AutoTerminate --Run
 
 echo
-echo "Wrote result.txt (localisations) and result.png (rendered image)."
-python3 check_acc.py result.txt
+echo "Wrote result_loclist.txt (localisations) and result.png (rendered image)."
+python3 check_acc.py result_loclist.txt
 echo "Expected: 146 localisations, median error about 0.10 px, 140 or more within 0.5 px."
