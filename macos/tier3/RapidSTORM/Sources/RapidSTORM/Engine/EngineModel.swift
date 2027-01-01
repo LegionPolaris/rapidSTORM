@@ -159,7 +159,9 @@ struct EngineLocation {
         parser.onAck = { [weak self] n in self?.finishImport(n) }
         parser.onNodeAdded = { [weak self] node in
             guard let self else { return }
-            if node.name == "MaximumImage", self.job(containing: node) == nil { self.applyNamingDefaults() }
+            // A file entry that appears after the basename was set (the Table
+            // output arrives late in a settings file) still gets its name.
+            if node.name == "MaximumImage" || node.name == "ToFile" || node.name == "SaveConfigFile", self.job(containing: node) == nil { self.applyNamingDefaults() }
             guard node.parent === self.root, node.name.hasPrefix("dStormJob") else { return }
             self.jobTimes[node.name] = JobTiming(started: Date())
             self.runInfo[node.name] = self.nextRun
@@ -711,6 +713,7 @@ struct EngineLocation {
         guard let job = pendingImports.removeValue(forKey: n) else { return }
         let refused = log[min(job.logMark, log.count)...].filter { EngineModel.isRefusal($0) }
         append(log: "settings from \(job.url.lastPathComponent): \(job.sent - refused.count) applied, \(refused.count) refused")
+        applyNamingDefaults()          // once the whole tree is there: names from basename, threshold and resolution
         job.then?()
         guard job.announce else { return }
         var text = "Applied \(job.sent - refused.count) settings from \(job.url.lastPathComponent)."

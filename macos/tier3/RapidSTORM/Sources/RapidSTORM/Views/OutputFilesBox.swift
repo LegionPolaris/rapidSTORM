@@ -27,7 +27,7 @@ struct OutputFilesBox: View {
                 GridRow {
                     Text("Localised render").gridColumnAlignment(.trailing)
                     nameRow(draft: $renderDraft, node: render, field: .render, ext: "png",
-                            placeholder: planned.map { withoutExtension($0.render) } ?? "Choose an input file first")
+                            placeholder: planned.map { shortName($0.render) } ?? "Choose an input file first")
                     formats(png: $model.saveRenderPNG, tiff: $model.saveRenderTIFF)
                 }
                 GridRow {
@@ -35,7 +35,7 @@ struct OutputFilesBox: View {
                         .gridColumnAlignment(.trailing)
                         .help("Also write the maximum-intensity projection of the stack (the brightest value of each camera pixel over all frames)")
                     nameRow(draft: $projectionDraft, node: enabled ? projection : nil, field: .projection, ext: "tif",
-                            placeholder: planned.map { withoutExtension($0.projection) } ?? "")
+                            placeholder: planned.map { shortName($0.projection) } ?? "")
                         .disabled(!enabled)
                     formats(png: $model.saveProjectionPNG, tiff: $model.saveProjectionTIFF)
                         .disabled(!enabled)
@@ -66,14 +66,15 @@ struct OutputFilesBox: View {
 
     private func nameRow(draft: Binding<String>, node: SimparmNode?, field: Field, ext: String, placeholder: String) -> some View {
         HStack(spacing: Spacing.controls) {
-            TextField(placeholder, text: draft)
+            TextField("", text: draft, prompt: Text(placeholder))
+                .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1)
                 .frame(minWidth: 260, maxWidth: 440)
                 .focused($focus, equals: field)
                 .onSubmit { commit(node, draft.wrappedValue, ext: ext) }
                 .disabled(node == nil)
-                .help("The file's name without its extension; empty for the automatic name")
+                .help("The file's name without its extension, written beside the other outputs; a full path goes elsewhere; empty for the automatic name")
             Button("Choose…") { choose(node, ext: ext) }
                 .disabled(node == nil)
             if let node, model.userNamedFiles.contains(node.path.joined(separator: "/")) {
@@ -93,19 +94,26 @@ struct OutputFilesBox: View {
 
     private func withoutExtension(_ path: String) -> String { (path as NSString).deletingPathExtension }
 
+    /// The file's name alone: the folder is the input's, shown under Input options.
+    private func shortName(_ path: String) -> String { withoutExtension((path as NSString).lastPathComponent) }
+
     private func sync() {
-        if focus != .render { renderDraft = withoutExtension(render?.value ?? "") }
-        if focus != .projection { projectionDraft = withoutExtension(projection?.value ?? "") }
+        if focus != .render { renderDraft = shortName(render?.value ?? "") }
+        if focus != .projection { projectionDraft = shortName(projection?.value ?? "") }
     }
 
     private func commit(_ node: SimparmNode?, _ text: String, ext: String) {
         guard let node else { return }
         let typed = text.trimmingCharacters(in: .whitespaces)
-        guard typed != withoutExtension(node.value ?? "") else { return }
+        guard typed != shortName(node.value ?? "") else { return }
         if typed.isEmpty {
             model.resetName(of: node)
-        } else {
+        } else if typed.contains("/") {
             model.set(node, to: withoutExtension(typed) + "." + ext)
+        } else {
+            let current = node.value ?? "", basename = config.descendant(named: "Basename")?.value ?? ""
+            let folder = (current.contains("/") ? current : basename) as NSString
+            model.set(node, to: folder.deletingLastPathComponent + "/" + withoutExtension(typed) + "." + ext)
         }
     }
 
